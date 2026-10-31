@@ -1,5 +1,8 @@
-# Data, weights and derived caches are never committed (CLAUDE.md §1.5)
-data/
+# Data, weights and derived caches are never committed (CLAUDE.md §1.5).
+# data/README.md is the one exception: it is documentation (sources, licences,
+# download dates), not data, and CLAUDE.md §3 lists it as a tracked file.
+data/*
+!data/README.md
 checkpoints/
 cache/
 results/*.pt
