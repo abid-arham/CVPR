@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -34,8 +35,29 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
 
 
 def load_config(path: str | Path | None = None) -> dict[str, Any]:
+    """Load configs/base.yaml, with env overrides for machine-specific paths.
+
+    SKINXPOP_RAW_ROOT and SKINXPOP_CACHE_ROOT let the same config run on a
+    laptop and in Colab (where data lives in Drive, outside the repo) without
+    editing the committed file. Absolute values win over the repo-relative
+    defaults because `Path(root) / "/abs"` yields "/abs".
+    """
     path = Path(path) if path else repo_root() / "configs" / "base.yaml"
-    return load_yaml(path)
+    cfg = load_yaml(path)
+    overrides = {
+        "SKINXPOP_RAW_ROOT": ("raw",),
+        "SKINXPOP_CACHE_ROOT": ("embeddings",),
+    }
+    for env, (key,) in overrides.items():
+        val = os.environ.get(env)
+        if val:
+            cfg.setdefault("paths", {})[key] = val
+    return cfg
+
+
+def resolve(cfg: dict[str, Any], key: str) -> Path:
+    """Resolve a configured path against the repo root (absolute values pass through)."""
+    return repo_root() / cfg["paths"][key]
 
 
 def save_yaml(obj: Any, path: str | Path, header: str = "") -> None:

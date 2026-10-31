@@ -12,8 +12,9 @@ Project rules, phase plan and the data contract are in [CLAUDE.md](CLAUDE.md).
 
 ## Status
 
-Phase 0 (dataset audit and data gate) — **in progress, blocked on downloads.**
-No dataset is on disk yet, so no numbers exist. See [data/README.md](data/README.md).
+Phase 0 (dataset audit and data gate) — **tooling complete, waiting on downloads.**
+All three access routes are resolved and verified; no images are on disk yet, so
+no measured numbers exist anywhere in this repo. See [data/README.md](data/README.md).
 
 ## Setup
 
@@ -28,10 +29,41 @@ Torch is deliberately *not* in the base install — Phases 0–1 run without it:
 pip install -e ".[torch]"     # needed from Phase 2 (DINOv2 embeddings) onward
 ```
 
+## Where the data lives
+
+The three archives are ~6 GB zipped and ~12 GB extracted, so **images are staged
+in Google Drive and the image-dependent work runs in Colab**; this laptop only
+ever holds metadata and CSVs. `notebooks/colab_setup.ipynb` does the staging.
+
+Point the pipeline anywhere without editing the committed config:
+
+```bash
+export SKINXPOP_RAW_ROOT=/path/to/data/raw     # overrides paths.raw
+export SKINXPOP_CACHE_ROOT=/path/to/embeddings # overrides paths.embeddings
+```
+
+## Get the data
+
+All three records are public — no login, no data-use agreement:
+
+| dataset | source | size |
+| --- | --- | --- |
+| DermaCon-IN (IN) | Harvard Dataverse `10.7910/DVN/W7OUZM` | 1.6 MB metadata + 3.6 GB images |
+| SkinDisNet (BD) | Mendeley `10.17632/yj3md44hxg.2` | 1.4 GB |
+| SkinDiseaseBD (BD) | Mendeley `10.17632/9ggd3shdr7.3` | 54 MB (512px) + 965 MB (raw) |
+
+```bash
+bash scripts/fetch_data.sh metadata   # ~60 MB: labels, patient IDs, skin tone
+bash scripts/fetch_data.sh images     # ~5.9 GB
+```
+
+Licences and the full file inventory are in [data/README.md](data/README.md).
+Non-commercial research only; images are never redistributed.
+
 ## Reproduce
 
 ```bash
-# Phase 0 — audit and gate (CPU)
+# Phase 0 — audit and gate (CPU, no torch needed)
 python scripts/00_audit_datasets.py                      # -> reports/dataset_audit.md
 python scripts/01_build_metadata.py --propose-label-map   # -> data/processed/metadata.csv,
                                                           #    configs/label_map.yaml (DRAFT)
@@ -40,7 +72,16 @@ python scripts/01_build_metadata.py --apply-label-map     # fills label_shared
 python -m skinxpop.data.gate                              # -> reports/gate_report.md, sets mode
 ```
 
+The gate needs `group_id`, which Phase 1 fills. Run it earlier and it reports its
+counts as an upper bound and records no verdict, rather than guessing.
+
 Later phases (dedupe, splits, embeddings, RQ1–RQ3) are not implemented yet.
+
+## Tests
+
+```bash
+pytest
+```
 
 ## Layout
 
