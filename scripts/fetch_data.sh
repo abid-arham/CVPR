@@ -6,7 +6,14 @@
 #   bash scripts/fetch_data.sh images            # ~5.9 GB - the image archives
 #   bash scripts/fetch_data.sh all
 #
-#   DEST=/content/drive/MyDrive/skin-xpop/data/raw bash scripts/fetch_data.sh all
+#   DEST=/kaggle/working/data/raw PRUNE_ARCHIVES=1 bash scripts/fetch_data.sh all
+#
+# Env:
+#   DEST            where data/raw goes (default: <repo>/data/raw)
+#   PRUNE_ARCHIVES  1 = delete each zip right after it extracts. Use this on
+#                   Kaggle: /kaggle/working is capped at 20 GB, and keeping the
+#                   archives alongside the extracted images peaks near 12 GB.
+#                   Costs a re-download if you later need an archive again.
 #
 # All three records are public: no login, no data-use agreement. URLs and file
 # IDs were verified against the Dataverse and Mendeley public APIs on 2026-10-31.
@@ -16,6 +23,7 @@ set -euo pipefail
 
 DEST="${DEST:-$(cd "$(dirname "$0")/.." && pwd)/data/raw}"
 WHAT="${1:-metadata}"
+PRUNE_ARCHIVES="${PRUNE_ARCHIVES:-0}"
 
 DV="https://dataverse.harvard.edu/api/access/datafile"
 MD="https://data.mendeley.com/public-files/datasets"
@@ -38,6 +46,13 @@ unzip_into() {  # unzip_into <zip> <dir>
   mkdir -p "$dir"
   unzip -q -o "$zip" -d "$dir"
   echo "    unzipped $(basename "$zip") -> ${dir#"$DEST"/}"
+  if [[ "$PRUNE_ARCHIVES" == "1" ]]; then
+    # Record the checksum before deleting - data/README.md asks for it, and
+    # after this the archive is gone.
+    sha256sum "$zip" >> "$DEST/_archives.sha256"
+    rm -f "$zip"
+    echo "    pruned $(basename "$zip")  (sha256 kept in _archives.sha256)"
+  fi
 }
 
 free_gb() { df -Pk "$DEST" | awk 'NR==2{printf "%.1f", $4/1048576}'; }
@@ -79,15 +94,17 @@ if [[ "$WHAT" == "images" || "$WHAT" == "all" ]]; then
 fi
 
 say "checksums (record these in data/README.md)"
-if [[ -d "$DEST/_archives" ]]; then
-  ( cd "$DEST/_archives" && sha256sum ./*.zip 2>/dev/null || true )
+if compgen -G "$DEST/_archives/*.zip" >/dev/null; then
+  ( cd "$DEST/_archives" && sha256sum ./*.zip )
 fi
+[[ -s "$DEST/_archives.sha256" ]] && cat "$DEST/_archives.sha256" || true
 
 say "done. free: $(free_gb) GB"
 cat <<'NOTE'
 
-The *.zip files in _archives/ can be deleted once unzipped, to halve the
-footprint. Keep the sha256 lines above - data/README.md asks for them.
+If you did not set PRUNE_ARCHIVES=1, the zips in _archives/ can be deleted now
+that they are extracted. Keep the sha256 lines above - data/README.md asks for
+them, and they are the only proof of which archive version you measured.
 
 Next:
     python scripts/00_audit_datasets.py

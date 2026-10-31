@@ -130,5 +130,10 @@ unzip ~/Downloads/Raw_Images.zip        -d data/raw/skindiseasebd/
 | skindisnet | https://data.mendeley.com/datasets/yj3md44hxg/2 | 10.17632/yj3md44hxg.2 | to be recorded | | |
 | dermacon | https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/W7OUZM | 10.7910/DVN/W7OUZM | CC BY-NC-SA 4.0 | | |
 
-Total download if all three are taken in full: **~6.0 GB zipped**, roughly 12 GB
-after extraction. Check free disk before starting (see README.md).
+Total download if all three are taken in full: **~6.0 GB zipped**. The archives
+are mostly JPEGs, so they extract to roughly the same again: budget a ~12 GB peak
+if you keep the zips, or ~6-7 GB with `PRUNE_ARCHIVES=1`.
+
+These are staged on **Kaggle**, not on the laptop — see README.md. Whatever
+Kaggle Dataset you create from them must stay **private**: all three licences are
+non-commercial and none permits redistribution.

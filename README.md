@@ -31,9 +31,16 @@ pip install -e ".[torch]"     # needed from Phase 2 (DINOv2 embeddings) onward
 
 ## Where the data lives
 
-The three archives are ~6 GB zipped and ~12 GB extracted, so **images are staged
-in Google Drive and the image-dependent work runs in Colab**; this laptop only
-ever holds metadata and CSVs. `notebooks/colab_setup.ipynb` does the staging.
+The three archives are ~6 GB zipped, so **images are staged on Kaggle and the
+image-dependent work runs in Kaggle Notebooks**; this laptop only ever holds
+code, metadata and CSVs.
+
+`notebooks/kaggle_setup.ipynb` is a one-time staging job: it downloads into
+`/kaggle/working` (20 GB cap, 12 h CPU sessions), which you then save as a
+**private** Kaggle Dataset. Later notebooks attach that read-only at
+`/kaggle/input/...`, which does not count against the working quota — so the
+6 GB is fetched once and the full 20 GB stays free for embeddings and
+checkpoints. GPU work (Phase 3+) uses the 2xT4 runtime, 30 h/week.
 
 Point the pipeline anywhere without editing the committed config:
 
@@ -55,7 +62,14 @@ All three records are public — no login, no data-use agreement:
 ```bash
 bash scripts/fetch_data.sh metadata   # ~60 MB: labels, patient IDs, skin tone
 bash scripts/fetch_data.sh images     # ~5.9 GB
+
+# On Kaggle, prune each archive as it extracts to stay well under the 20 GB cap:
+DEST=/kaggle/working/data/raw PRUNE_ARCHIVES=1 bash scripts/fetch_data.sh images
 ```
+
+Downloads are resumable and skip whatever is already present, so a dropped
+session costs nothing. `PRUNE_ARCHIVES=1` records each archive's sha256 in
+`_archives.sha256` before deleting it.
 
 Licences and the full file inventory are in [data/README.md](data/README.md).
 Non-commercial research only; images are never redistributed.
