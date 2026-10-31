@@ -1,0 +1,14 @@
+# Raw diagnosis label -> shared label.
+#
+# status: proposed | approved
+#   Only the USER sets `approved` (CLAUDE.md §1.4).
+#   RQ2 must not run while this file says `proposed`.
+#
+# This file is a PLACEHOLDER until the datasets are downloaded. It will be
+# regenerated with real `label_raw` values by:
+#   python scripts/01_build_metadata.py --propose-label-map
+status: proposed
+
+shared_classes: {}
+
+unmapped: {}

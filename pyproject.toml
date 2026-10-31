@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "skinxpop"
+version = "0.1.0"
+description = "Cross-population skin-disease benchmark (Bangladesh <-> India) with leakage-safe splits"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "pandas",
+    "scikit-learn",
+    "pillow",
+    "imagehash",
+    "pyyaml",
+    "matplotlib",
+]
+
+[project.optional-dependencies]
+# Installed separately on CPU laptops / Colab. Keep torch out of the base
+# install so Phase 0 (audit + metadata) works with no heavy downloads.
+torch = ["torch", "torchvision", "timm", "transformers"]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

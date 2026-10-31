@@ -1,0 +1,53 @@
+# Base config. Defaults from CLAUDE.md §6. Do not edit values during a run;
+# every run records a config hash in results/runs.jsonl.
+
+seeds: [0, 1, 2, 3, 4]
+img_size: 224
+
+# full = run RQ2 (cross-population). bd_only = gate FAILED, Bangladesh only.
+# Set by reports/gate_report.md, not by hand.
+mode: full
+
+gate:
+  min_shared_classes: 4
+  min_groups_per_class: 30
+
+dedupe:
+  phash_hamming: 6      # provisional: confirm after reports/dedupe_review.png
+  cosine: 0.95          # provisional: confirm after reports/dedupe_review.png
+  thresholds_confirmed: false
+
+split:
+  n_folds: 5
+  val_frac: 0.15
+  adapt_frac: 0.5
+
+train:
+  epochs: 15
+  batch_size: 32
+  lr_head: 3.0e-4
+  lr_backbone: 1.0e-4
+  wd: 1.0e-2
+  patience: 4
+
+ft:
+  k_shots: [0, 5, 10, 20]
+  epochs: 5
+  lr_scale: 0.1
+
+calib:
+  n_bins: 15
+
+paths:
+  raw: data/raw
+  processed: data/processed
+  metadata: data/processed/metadata.csv
+  splits: data/processed/splits
+  embeddings: cache/embeddings
+  results: results
+  reports: reports
+
+datasets:
+  dermacon:      {country: IN}
+  skindisnet:    {country: BD}
+  skindiseasebd: {country: BD}

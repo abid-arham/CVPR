@@ -1,0 +1,23 @@
+# Data, weights and derived caches are never committed (CLAUDE.md §1.5)
+data/
+checkpoints/
+cache/
+results/*.pt
+results/logits/
+*.npy
+*.npz
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+*.swp
