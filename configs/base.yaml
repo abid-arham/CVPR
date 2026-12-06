@@ -13,9 +13,17 @@ gate:
   min_groups_per_class: 30
 
 dedupe:
-  phash_hamming: 6      # provisional: confirm after reports/dedupe_review.png
-  cosine: 0.95          # provisional: confirm after reports/dedupe_review.png
-  thresholds_confirmed: false
+  # CONFIRMED by the user on 2026-12-06 against reports/dedupe_review.png.
+  # 6 (the CLAUDE.md starting value) collapsed SkinDisNet's 416 patients into
+  # 64 groups, one holding 12,336 of 13,680 images. Link precision against
+  # ground-truth patients at 4, originals only: DermaCon 1.000, SkinDisNet 0.927.
+  phash_hamming: 4
+  cosine: 0.95          # not yet exercised: needs cache/embeddings (Phase E)
+  thresholds_confirmed: true
+  # Augmented copies never form links. Their hashes are degenerate (SkinDisNet's
+  # shear pads ~12% of the frame with black) and their group is already known
+  # exactly from the filename.
+  link_augmented: false
 
 split:
   n_folds: 5
