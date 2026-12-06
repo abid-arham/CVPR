@@ -117,3 +117,38 @@ def test_lookup_matches_name_stem_and_source():
     # An augmented copy inherits its source photograph's patient.
     assert _lookup(index, "skindisnet", Path("AD (1)_05.jpg"))["patient_id"] == "P_001"
     assert _lookup(index, "dermacon", Path("nope.jpg")) == {}
+
+
+def test_tinea_is_split_by_body_site():
+    """A bare "tinea" anchor would inflate tinea_corporis about fourfold.
+
+    DermaCon holds Tinea Cruris (545), Faciei (137), Versicolor (78) and
+    Capitis (32) alongside Corporis (323). These are different body sites, and
+    SkinDisNet's class is specifically Tinea Corporis, so they must not merge.
+    """
+    from skinxpop.data.label_map import match_anchor
+    assert match_anchor("Tinea Corporis") == "tinea_corporis"
+    for label, anchor in [("Tinea Cruris", "tinea_cruris"),
+                          ("Tinea Faciei", "tinea_faciei"),
+                          ("Tinea Capitis", "tinea_capitis"),
+                          ("Tinea Versicolor", "tinea_versicolor")]:
+        assert match_anchor(label) == anchor, label
+
+    # Labels that name no body site stay unmatched, for a human to judge.
+    for label in ["Tinea", "Infected Tinea", "Steroid Modified Tinea"]:
+        assert match_anchor(label) is None, label
+
+
+def test_severity_qualifiers_merge_but_distinct_diseases_do_not():
+    from skinxpop.data.label_map import match_anchor
+    for label in ["Eczema", "Infected Eczema", "Ear Eczema",
+                  "Crusted eczematous dermatitis"]:
+        assert match_anchor(label) == "eczema", label
+    for label in ["Contact Dermatitis", "Allergic Contact Dermatitis",
+                  "Contact Dermatitis with secondary infection"]:
+        assert match_anchor(label) == "contact_dermatitis", label
+    for label in ["Scabies", "Nodular Scabies", "Scabies Infected",
+                  "Pustular Scabies"]:
+        assert match_anchor(label) == "scabies", label
+    # A different entity that merely shares the word "contact".
+    assert match_anchor("Contact purpura") is None

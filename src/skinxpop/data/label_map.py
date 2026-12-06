@@ -22,7 +22,17 @@ ANCHORS: dict[str, list[str]] = {
     "contact_dermatitis":    ["contact dermatitis", "allergic contact", "irritant contact"],
     "seborrheic_dermatitis": ["seborrheic dermatitis", "seborrhoeic dermatitis", "seborrheic eczema"],
     "scabies":               ["scabies", "scabietic"],
-    "tinea_corporis":        ["tinea corporis", "ringworm", "tinea"],
+    # Site-specific. A bare "tinea" anchor would fold Tinea Cruris (545 images),
+    # Faciei (137), Capitis (32) and Versicolor (78) into tinea_corporis and
+    # inflate the shared class ~4x. These are distinct presentations on
+    # different body sites, and SkinDisNet's class is specifically corporis.
+    "tinea_corporis":        ["tinea corporis"],
+    "tinea_cruris":          ["tinea cruris"],
+    "tinea_faciei":          ["tinea faciei"],
+    "tinea_capitis":         ["tinea capitis"],
+    "tinea_pedis":           ["tinea pedis"],
+    "tinea_manuum":          ["tinea manuum"],
+    "tinea_versicolor":      ["tinea versicolor", "pityriasis versicolor"],
     "vitiligo":              ["vitiligo"],
     "psoriasis":             ["psoriasis", "psoriatic"],
     "acne":                  ["acne", "acne vulgaris"],
@@ -38,7 +48,9 @@ ANCHORS: dict[str, list[str]] = {
 # More specific anchors must win over the generic ones they contain.
 _ANCHOR_ORDER = [
     "atopic_dermatitis", "contact_dermatitis", "seborrheic_dermatitis",
-    "tinea_corporis", "lichen_planus", "herpes_zoster",
+    "tinea_corporis", "tinea_cruris", "tinea_faciei", "tinea_capitis",
+    "tinea_pedis", "tinea_manuum", "tinea_versicolor",
+    "lichen_planus", "herpes_zoster",
     "eczema", "scabies", "vitiligo", "psoriasis", "acne", "urticaria",
     "melasma", "alopecia", "wart", "leprosy",
 ]
