@@ -7,7 +7,8 @@ from .loaders import ScanResult, probe_image
 
 COLUMNS = [
     "image_id", "path", "dataset", "country", "patient_id", "group_id",
-    "label_raw", "label_shared", "fitzpatrick", "monk",
+    "label_raw", "label_shared", "label_native", "body_site",
+    "fitzpatrick", "monk",
     "is_augmented_copy", "phash", "width", "height",
 ]
 
@@ -29,16 +30,41 @@ def compute_phash(path: Path) -> str:
         return ""
 
 
+def _default_resolver(raw_root: Path):
+    return lambda rel: Path(raw_root) / rel
+
+
+def _phash_for(rel: str, abs_path: Path, with_phash: bool, info: dict,
+               cache: dict[str, str]) -> str:
+    if not with_phash or info["corrupt"]:
+        return ""
+    cached = cache.get(rel)
+    return cached if cached else compute_phash(abs_path)
+
+
 def build_metadata(scans: list[ScanResult], countries: dict[str, str],
-                   raw_root: Path, with_phash: bool = True, progress=None):
+                   raw_root: Path, with_phash: bool = True, progress=None,
+                   resolver=None, phash_cache: dict[str, str] | None = None):
     """Assemble the metadata DataFrame. group_id/label_shared stay empty here:
-    group_id is filled in Phase 1 (dedupe), label_shared after label-map approval."""
+    group_id is filled in Phase 1 (dedupe), label_shared after label-map approval.
+
+    `resolver` maps a row's `path` to a file on this machine. It is required
+    whenever a dataset's root is not `<raw_root>/<dataset>`; without it every
+    image reads as missing and `phash`, `width` and `height` come out empty.
+
+    `phash_cache` maps `path` to an already-computed hash. Hashing 22,551
+    images takes about twenty minutes, and the hash depends only on the file,
+    so a rebuild that only adds columns should not repeat it.
+    """
     import pandas as pd
 
+    resolve_path = resolver or _default_resolver(raw_root)
+    cache = phash_cache or {}
+    n_reused = 0
     rows = []
     for scan in scans:
         for idx, rec in enumerate(scan.records):
-            abs_path = Path(raw_root) / rec.path
+            abs_path = resolve_path(rec.path)
             info = probe_image(abs_path)
             rows.append({
                 "image_id": f"{scan.dataset}_{idx:05d}",
@@ -49,10 +75,12 @@ def build_metadata(scans: list[ScanResult], countries: dict[str, str],
                 "group_id": "",
                 "label_raw": rec.label_raw,
                 "label_shared": "",
+                "label_native": rec.label_native,
+                "body_site": rec.body_site,
                 "fitzpatrick": rec.fitzpatrick,
                 "monk": rec.monk,
                 "is_augmented_copy": bool(rec.is_augmented_copy),
-                "phash": compute_phash(abs_path) if with_phash and not info["corrupt"] else "",
+                "phash": _phash_for(rec.path, abs_path, with_phash, info, cache),
                 "width": info["width"],
                 "height": info["height"],
                 "corrupt": info["corrupt"],
@@ -63,8 +91,13 @@ def build_metadata(scans: list[ScanResult], countries: dict[str, str],
     return df
 
 
-def validate_metadata(df, raw_root: Path, check_paths: bool = True) -> list[str]:
-    """Return a list of schema violations. Empty list = valid."""
+def validate_metadata(df, raw_root: Path, check_paths: bool = True,
+                      resolver=None) -> list[str]:
+    """Return a list of schema violations. Empty list = valid.
+
+    `resolver` must match the one given to `build_metadata`, or the path
+    existence check reports every row as missing.
+    """
     problems: list[str] = []
 
     missing_cols = [c for c in COLUMNS if c not in df.columns]
@@ -94,7 +127,8 @@ def validate_metadata(df, raw_root: Path, check_paths: bool = True) -> list[str]
         problems.append(f"unexpected country codes: {bad_country}")
 
     if check_paths:
-        missing = [p for p in df["path"] if not (Path(raw_root) / p).exists()]
+        resolve_path = resolver or _default_resolver(raw_root)
+        missing = [p for p in df["path"] if not resolve_path(p).exists()]
         if missing:
             problems.append(f"{len(missing)} paths do not exist, e.g. {missing[:3]}")
 

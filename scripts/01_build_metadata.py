@@ -20,7 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from skinxpop.data import label_map as lm  # noqa: E402
 from skinxpop.data.loaders import scan_dataset  # noqa: E402
 from skinxpop.data.metadata import build_metadata, validate_metadata  # noqa: E402
-from skinxpop.utils.io import dataset_root, load_config, load_yaml, repo_root, save_yaml  # noqa: E402
+from skinxpop.utils.io import (  # noqa: E402
+    dataset_root, image_path, load_config, load_yaml, repo_root, save_yaml,
+)
 
 LABEL_MAP_HEADER = """# Raw diagnosis label -> shared label.   DRAFT - needs human review.
 #
@@ -45,6 +47,10 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=None)
     ap.add_argument("--no-phash", action="store_true", help="skip pHash (faster, for smoke tests)")
+    ap.add_argument("--reuse-phash", action="store_true",
+                    help="reuse pHash values from an existing metadata.csv "
+                         "(the hash depends only on the file, so adding a column "
+                         "does not need 22k images re-hashed)")
     ap.add_argument("--propose-label-map", action="store_true")
     ap.add_argument("--apply-label-map", action="store_true")
     ap.add_argument("--force-overwrite-label-map", action="store_true",
@@ -73,11 +79,20 @@ def main() -> int:
 
     print(f"\nBuilding metadata for {total} images "
           f"(pHash: {'off' if args.no_phash else 'on'})...")
+    resolver = lambda rel: image_path(cfg, rel)  # noqa: E731
+
+    phash_cache: dict[str, str] = {}
+    if args.reuse_phash and out_csv.exists():
+        import pandas as pd
+        prev = pd.read_csv(out_csv, dtype=str).fillna("")
+        phash_cache = {r: h for r, h in zip(prev["path"], prev["phash"]) if h}
+        print(f"reusing {len(phash_cache)} pHash values from {out_csv.name}")
     df = build_metadata(scans, countries, raw_root, with_phash=not args.no_phash,
-                        progress=lambda n: print(f"  {n}/{total}", end="\r", flush=True))
+                        progress=lambda n: print(f"  {n}/{total}", end="\r", flush=True),
+                        resolver=resolver, phash_cache=phash_cache)
     print()
 
-    problems = validate_metadata(df, raw_root)
+    problems = validate_metadata(df, raw_root, resolver=resolver)
     if problems:
         print("SCHEMA CHECK: problems found")
         for p in problems:

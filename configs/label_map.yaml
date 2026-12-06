@@ -1,14 +1,585 @@
-# Raw diagnosis label -> shared label.
+# Raw diagnosis label -> shared label.   APPROVED.
 #
-# status: proposed | approved
-#   Only the USER sets `approved` (CLAUDE.md §1.4).
-#   RQ2 must not run while this file says `proposed`.
+# status: approved   - set by the user on 2026-12-06 (CLAUDE.md §1.4).
 #
-# This file is a PLACEHOLDER until the datasets are downloaded. It will be
-# regenerated with real `label_raw` values by:
-#   python scripts/01_build_metadata.py --propose-label-map
-status: proposed
-
-shared_classes: {}
-
-unmapped: {}
+# primary_classes: the four classes that pass the data gate (>= 30 patient
+#   groups in BOTH countries). ALL headline RQ2 statistics use these only.
+#
+# underpowered: classes kept in the file but excluded from the primary task,
+#   because at least one country has fewer than 30 groups. They are available
+#   for the secondary long-tail variant, where every count must be reported
+#   and marked unreliable. Never quote a per-class result for these as though
+#   it carried the same weight as a primary class.
+#
+# Mapping rule applied: merge severity and complication qualifiers of the SAME
+# disease (Infected Eczema -> eczema; Nodular/Pustular/Infected Scabies ->
+# scabies; Allergic Contact Dermatitis -> contact_dermatitis). Do NOT merge
+# different body sites: Tinea Cruris, Faciei, Capitis and Versicolor stay out
+# of tinea_corporis, whose SkinDisNet counterpart is specifically corporis.
+#
+# Deliberately left unmapped:
+#   Dermatitis (604)      - unqualified; cannot resolve contact vs atopic vs seborrheic
+#   Tinea Ringworm (632)  - no body site named
+#   ResearchImage (197)   - a folder name, not a diagnosis; those images are unlabelled
+#   Eczemated Tinea (1)   - a co-infection naming two diseases
+status: approved
+approved_by: user (vrosliyokova@gmail.com)
+approved_on: '2026-12-06'
+primary_classes:
+- contact_dermatitis
+- eczema
+- scabies
+- tinea_corporis
+underpowered:
+  atopic_dermatitis: IN 13 / BD 15 patients
+  seborrheic_dermatitis: IN 46 / BD 18 patients
+  vitiligo: BD side is SkinDiseaseBD, which has no original labelled images
+shared_classes:
+  atopic_dermatitis:
+    dermacon:
+    - Atopic Dermatitis
+    skindisnet:
+    - Atopic Dermatitis
+  contact_dermatitis:
+    dermacon:
+    - Allergic Contact Dermatitis
+    - Contact Dermatitis
+    - Contact Dermatitis with secondary infection
+    skindisnet:
+    - Contact Dermatitis
+  eczema:
+    dermacon:
+    - Chronic eczema with secondary infection
+    - Crusted eczematous dermatitis
+    - Disseminated Eczema
+    - Dry Discoid Eczema
+    - Ear Eczema
+    - Eczema
+    - Infected Eczema
+    skindiseasebd:
+    - Eczema
+    skindisnet:
+    - Eczema
+  scabies:
+    dermacon:
+    - Nodular Scabies
+    - Pustular Scabies
+    - Scabies
+    - Scabies Infected
+    skindiseasebd:
+    - Scabies
+    skindisnet:
+    - Scabies
+  seborrheic_dermatitis:
+    dermacon:
+    - Seborrheic Dermatitis
+    skindisnet:
+    - Seborrheic Dermatitis
+  tinea_corporis:
+    dermacon:
+    - Tinea Corporis
+    skindisnet:
+    - Tinea Corporis
+  vitiligo:
+    dermacon:
+    - Vitiligo
+    skindiseasebd:
+    - Vitiligo
+unmapped:
+  dermacon:
+  - label_raw: Tinea Cruris
+    n_images: 545
+    note: matched 'tinea_cruris' but only in this dataset
+  - label_raw: Acne
+    n_images: 181
+    note: matched 'acne' but only in this dataset
+  - label_raw: Psoriasis
+    n_images: 159
+    note: matched 'psoriasis' but only in this dataset
+  - label_raw: Tinea Faciei
+    n_images: 137
+    note: matched 'tinea_faciei' but only in this dataset
+  - label_raw: Steroid Modified Tinea
+    n_images: 114
+  - label_raw: Candidal Intertrigo
+    n_images: 112
+  - label_raw: Alopecia Areata
+    n_images: 83
+    note: matched 'alopecia' but only in this dataset
+  - label_raw: Melasma
+    n_images: 80
+    note: matched 'melasma' but only in this dataset
+  - label_raw: Tinea Versicolor
+    n_images: 78
+    note: matched 'tinea_versicolor' but only in this dataset
+  - label_raw: Acne Conglobata
+    n_images: 76
+    note: matched 'acne' but only in this dataset
+  - label_raw: Topical Steroid Damaged Face
+    n_images: 64
+  - label_raw: Lichen Planus
+    n_images: 57
+    note: matched 'lichen_planus' but only in this dataset
+  - label_raw: Photodermatitis
+    n_images: 55
+  - label_raw: Scrotal Dermatitis
+    n_images: 54
+  - label_raw: Post-Inflammatory hyperpigmentation
+    n_images: 54
+  - label_raw: Urticaria
+    n_images: 52
+    note: matched 'urticaria' but only in this dataset
+  - label_raw: Xerosis
+    n_images: 48
+  - label_raw: Pruritic Urticarial Papules
+    n_images: 48
+    note: matched 'urticaria' but only in this dataset
+  - label_raw: Pyoderma
+    n_images: 45
+  - label_raw: Onychomycosis
+    n_images: 44
+  - label_raw: Candidal Balanoposthitis
+    n_images: 42
+  - label_raw: Palmoplantar Keratoderma
+    n_images: 41
+  - label_raw: Pemphigus vulgaris
+    n_images: 39
+  - label_raw: No Definite Diagnosis
+    n_images: 37
+  - label_raw: Insect Bite Reaction
+    n_images: 37
+  - label_raw: Truncal Acne
+    n_images: 35
+    note: matched 'acne' but only in this dataset
+  - label_raw: Prurigo nodularis
+    n_images: 34
+  - label_raw: Polymorphous Light Eruption
+    n_images: 33
+  - label_raw: Herpes Zoster
+    n_images: 33
+    note: matched 'herpes_zoster' but only in this dataset
+  - label_raw: Chronic plaque psoriasis
+    n_images: 33
+    note: matched 'psoriasis' but only in this dataset
+  - label_raw: Furuncle
+    n_images: 32
+  - label_raw: Tinea Capitis
+    n_images: 32
+    note: matched 'tinea_capitis' but only in this dataset
+  - label_raw: Lichen Simplex Chronicus
+    n_images: 29
+  - label_raw: Pityriasis Alba
+    n_images: 27
+  - label_raw: Wart
+    n_images: 27
+    note: matched 'wart' but only in this dataset
+  - label_raw: Androgenic Alopecia
+    n_images: 26
+    note: matched 'alopecia' but only in this dataset
+  - label_raw: Impetigo
+    n_images: 24
+  - label_raw: Candidal Vulvovaginitis
+    n_images: 24
+  - label_raw: Folliculitis
+    n_images: 23
+  - label_raw: Tinea
+    n_images: 22
+  - label_raw: Guttate Psoriasis
+    n_images: 22
+    note: matched 'psoriasis' but only in this dataset
+  - label_raw: Acrochordon
+    n_images: 21
+  - label_raw: Keloid
+    n_images: 21
+  - label_raw: Lichen Planus pigmentosus
+    n_images: 21
+    note: matched 'lichen_planus' but only in this dataset
+  - label_raw: Cheilitis
+    n_images: 20
+  - label_raw: Acne Scars
+    n_images: 20
+    note: matched 'acne' but only in this dataset
+  - label_raw: Nevocytic nevus
+    n_images: 17
+  - label_raw: Dermatosis Papulosa Nigra
+    n_images: 17
+  - label_raw: Traction alopecia
+    n_images: 17
+    note: matched 'alopecia' but only in this dataset
+  - label_raw: Tinea Manuum
+    n_images: 17
+    note: matched 'tinea_manuum' but only in this dataset
+  - label_raw: Actinic Dermatitis
+    n_images: 16
+  - label_raw: Tinea pedis
+    n_images: 16
+    note: matched 'tinea_pedis' but only in this dataset
+  - label_raw: Chronic actinic dermatitis
+    n_images: 15
+  - label_raw: Textile Dermatitis
+    n_images: 15
+  - label_raw: Molluscum Contagiosum
+    n_images: 14
+  - label_raw: Burn of skin
+    n_images: 14
+  - label_raw: Fixed Drug Eruption
+    n_images: 14
+  - label_raw: Lichen nitidus
+    n_images: 14
+  - label_raw: Prurigo Simplex
+    n_images: 14
+  - label_raw: Phytophotodermatitis
+    n_images: 14
+  - label_raw: Hidradenitis
+    n_images: 14
+  - label_raw: Scar Condition
+    n_images: 13
+  - label_raw: Chickenpox exanthem
+    n_images: 13
+  - label_raw: Vasculitis
+    n_images: 12
+  - label_raw: Sebaceous Cyst
+    n_images: 12
+  - label_raw: Hypertrophic Scar / Keloid
+    n_images: 12
+  - label_raw: Discoid Lupus Erythematosus
+    n_images: 12
+  - label_raw: Hemangioma
+    n_images: 12
+  - label_raw: Epidermolysis Bullosa Simplex
+    n_images: 12
+  - label_raw: Verruca Vulgaris
+    n_images: 12
+    note: matched 'wart' but only in this dataset
+  - label_raw: Milia
+    n_images: 11
+  - label_raw: Hansen's disease
+    n_images: 11
+    note: matched 'leprosy' but only in this dataset
+  - label_raw: Sweat Dermatitis
+    n_images: 10
+  - label_raw: Keratoderma
+    n_images: 10
+  - label_raw: Post-Inflammatory hypopigmentation
+    n_images: 10
+  - label_raw: Basal Cell Carcinoma
+    n_images: 10
+  - label_raw: Epidermal nevus
+    n_images: 10
+  - label_raw: Hypertrophic Lichen Planus
+    n_images: 10
+    note: matched 'lichen_planus' but only in this dataset
+  - label_raw: Fissure Foot
+    n_images: 9
+  - label_raw: Idiopathic Guttate Hypomelanosis
+    n_images: 9
+  - label_raw: Pityriasis rosea
+    n_images: 9
+  - label_raw: Keratosis pilaris
+    n_images: 9
+  - label_raw: Diabetic Ulcer
+    n_images: 9
+  - label_raw: Steroid Induced Facies
+    n_images: 8
+  - label_raw: Chronic Bullous Disease of Childhood
+    n_images: 8
+  - label_raw: Chromoblastomycosis
+    n_images: 8
+  - label_raw: Pityriasis lichenoides chronica
+    n_images: 8
+  - label_raw: Port wine stain
+    n_images: 8
+  - label_raw: Psoriasis Vulgaris
+    n_images: 8
+    note: matched 'psoriasis' but only in this dataset
+  - label_raw: Pruritic dermatitis
+    n_images: 7
+  - label_raw: Epidermolysis Bullosa
+    n_images: 7
+  - label_raw: Cherry Angioma
+    n_images: 7
+  - label_raw: Striae
+    n_images: 7
+  - label_raw: Scleroderma
+    n_images: 7
+  - label_raw: Mycetoma
+    n_images: 7
+  - label_raw: Seborrheic Keratosis
+    n_images: 7
+  - label_raw: Dryness (xerosis)
+    n_images: 7
+  - label_raw: Acanthosis nigricans
+    n_images: 7
+  - label_raw: Paederus dermatitis
+    n_images: 7
+  - label_raw: Pellagra dermatitis
+    n_images: 7
+  - label_raw: Folliculitis Decalvans
+    n_images: 7
+  - label_raw: Xerosis vulgaris
+    n_images: 7
+  - label_raw: Cutaneous amyloidosis
+    n_images: 6
+  - label_raw: Diaper Dermatitis
+    n_images: 6
+  - label_raw: Viral exanthem
+    n_images: 6
+  - label_raw: Lichen sclerosus
+    n_images: 6
+  - label_raw: Infected Keratoderma
+    n_images: 6
+  - label_raw: Squamous Cell Carcinoma
+    n_images: 5
+  - label_raw: Phrynoderma
+    n_images: 5
+  - label_raw: Infected Tinea
+    n_images: 5
+  - label_raw: Trichoepithelioma
+    n_images: 5
+  - label_raw: Lipoma
+    n_images: 5
+  - label_raw: Oral Candidiasis
+    n_images: 5
+  - label_raw: Keloid Milium
+    n_images: 5
+  - label_raw: Prurigo
+    n_images: 5
+  - label_raw: Drug eruption
+    n_images: 5
+  - label_raw: Lichen planopilaris
+    n_images: 5
+  - label_raw: Darier's disease
+    n_images: 5
+  - label_raw: Varicella Zoster
+    n_images: 5
+  - label_raw: Sunburn
+    n_images: 4
+  - label_raw: Ulcer
+    n_images: 4
+  - label_raw: Lichenoid eruption
+    n_images: 4
+  - label_raw: Kumkum Dermatitis
+    n_images: 4
+  - label_raw: Granuloma pyogenic
+    n_images: 4
+  - label_raw: Ecthyma
+    n_images: 4
+  - label_raw: Sun damaged skin
+    n_images: 4
+  - label_raw: Herpes genitalis
+    n_images: 4
+  - label_raw: Lupus vulgaris
+    n_images: 4
+  - label_raw: Mycosis fungoides
+    n_images: 4
+  - label_raw: Phimosis
+    n_images: 4
+  - label_raw: Urticarial vasculitis
+    n_images: 4
+    note: matched 'urticaria' but only in this dataset
+  - label_raw: Varicose vein
+    n_images: 3
+  - label_raw: Paronychia
+    n_images: 3
+  - label_raw: Bullous Pemphigoid
+    n_images: 3
+  - label_raw: Drug Rash
+    n_images: 3
+  - label_raw: Reticulate acropigmentation of Dohi
+    n_images: 3
+  - label_raw: Herpes Labialis
+    n_images: 3
+  - label_raw: Syphilis
+    n_images: 3
+  - label_raw: Keratolysis Exfoliativa
+    n_images: 3
+  - label_raw: Seborrheic Melanosis
+    n_images: 3
+  - label_raw: Facial hypermelanosis
+    n_images: 3
+  - label_raw: Lichen striatus
+    n_images: 3
+  - label_raw: Demodicosis
+    n_images: 3
+  - label_raw: Erythema Annulare Centrifugum
+    n_images: 3
+  - label_raw: Rosacea
+    n_images: 3
+  - label_raw: Cutaneous sarcoidosis
+    n_images: 3
+  - label_raw: Mucosal Ulcer or Cyst
+    n_images: 3
+  - label_raw: Skin ulcer
+    n_images: 3
+  - label_raw: Tinea Infected with secondary bacterial Infection
+    n_images: 3
+  - label_raw: Maduromycosis
+    n_images: 3
+  - label_raw: Acne Keloidalis
+    n_images: 3
+    note: matched 'acne' but only in this dataset
+  - label_raw: Palmar psoriasis
+    n_images: 3
+    note: matched 'psoriasis' but only in this dataset
+  - label_raw: GeographicTongue
+    n_images: 2
+  - label_raw: Neurofibroma
+    n_images: 2
+  - label_raw: Congenital Disease
+    n_images: 2
+  - label_raw: Contact purpura
+    n_images: 2
+  - label_raw: Pseudomonas
+    n_images: 2
+  - label_raw: Nevus Depigmentosis
+    n_images: 2
+  - label_raw: Melanoma
+    n_images: 2
+  - label_raw: Itchy skin eruption
+    n_images: 2
+  - label_raw: Anetoderma
+    n_images: 2
+  - label_raw: Ophiasis
+    n_images: 2
+  - label_raw: Zoon's Balanitis
+    n_images: 2
+  - label_raw: Pyoderma gangrenosum
+    n_images: 2
+  - label_raw: Epidermodysplasia Verruciformis
+    n_images: 2
+  - label_raw: Lichen spinulosus
+    n_images: 2
+  - label_raw: Corn
+    n_images: 2
+  - label_raw: Erythema multiforme
+    n_images: 2
+  - label_raw: Angioedema
+    n_images: 2
+  - label_raw: Ecchymosis
+    n_images: 2
+  - label_raw: Staphylococcal Scalded Skin Syndrome
+    n_images: 2
+  - label_raw: Nail dystrophy
+    n_images: 2
+  - label_raw: Foot ulcer
+    n_images: 2
+  - label_raw: Granuloma annulare
+    n_images: 2
+  - label_raw: Nevus anemicus
+    n_images: 2
+  - label_raw: Necrotizing Fasciitis
+    n_images: 2
+  - label_raw: Linear Lichen Planus
+    n_images: 2
+    note: matched 'lichen_planus' but only in this dataset
+  - label_raw: Cutaneous Anthrax
+    n_images: 1
+  - label_raw: Nutritional Dermatitis
+    n_images: 1
+  - label_raw: White piedra
+    n_images: 1
+  - label_raw: Xanthoma
+    n_images: 1
+  - label_raw: Morphea
+    n_images: 1
+  - label_raw: Dermatofibroma
+    n_images: 1
+  - label_raw: Becker nevus
+    n_images: 1
+  - label_raw: Cutaneous larva migrans
+    n_images: 1
+  - label_raw: Bullous Fixed Drug Eruption
+    n_images: 1
+  - label_raw: Nevus sebaceous
+    n_images: 1
+  - label_raw: Steatocystoma Multiplex
+    n_images: 1
+  - label_raw: Pseudolymphoma
+    n_images: 1
+  - label_raw: Pseudoepitheliomatous keratotic & micaceous balanitis
+    n_images: 1
+  - label_raw: Pseudofolliculitis barbae
+    n_images: 1
+  - label_raw: Mongolian spot
+    n_images: 1
+  - label_raw: Kyrle���������s Disease
+    n_images: 1
+  - label_raw: Hyperpigmentation disorder
+    n_images: 1
+  - label_raw: Pseudo lymphoma
+    n_images: 1
+  - label_raw: Infection of toe web
+    n_images: 1
+  - label_raw: Purpuric Dermatoses
+    n_images: 1
+  - label_raw: Erythrasma
+    n_images: 1
+  - label_raw: Haemorrhoids
+    n_images: 1
+  - label_raw: Kerion
+    n_images: 1
+  - label_raw: Myxoid Cyst
+    n_images: 1
+  - label_raw: Trophic Ulcer
+    n_images: 1
+  - label_raw: SLE - Systemic lupus erythematosus-related syndrome
+    n_images: 1
+  - label_raw: Infected Nodule
+    n_images: 1
+  - label_raw: Tick bite
+    n_images: 1
+  - label_raw: Xanthelasma Palpebrarum
+    n_images: 1
+  - label_raw: Miliaria
+    n_images: 1
+  - label_raw: Keratoderma with Secondary Infection
+    n_images: 1
+  - label_raw: Cellulitis
+    n_images: 1
+  - label_raw: Inflammatory Linear Verrucous Epidermal Nevus
+    n_images: 1
+  - label_raw: Pemphigus foliaceus
+    n_images: 1
+  - label_raw: Syringoma
+    n_images: 1
+  - label_raw: Pigmented purpuric eruption
+    n_images: 1
+  - label_raw: Nodular vasculitis
+    n_images: 1
+  - label_raw: Mucus Cyst
+    n_images: 1
+  - label_raw: Balanitis
+    n_images: 1
+  - label_raw: Bowen's Metastasis
+    n_images: 1
+  - label_raw: Keratoacanthoma
+    n_images: 1
+  - label_raw: Cyst
+    n_images: 1
+  - label_raw: Ochronosis
+    n_images: 1
+  - label_raw: Lichen simplex
+    n_images: 1
+  - label_raw: Hyper Hydrosis
+    n_images: 1
+  - label_raw: Perioral dermatitis
+    n_images: 1
+  - label_raw: Gutted Lichen Planus
+    n_images: 1
+    note: matched 'lichen_planus' but only in this dataset
+  - label_raw: Inverse psoriasis
+    n_images: 1
+    note: matched 'psoriasis' but only in this dataset
+  - label_raw: Pustular psoriasis
+    n_images: 1
+    note: matched 'psoriasis' but only in this dataset
+  - label_raw: Eczemated Tinea
+    n_images: 1
+    note: 'co-infection: names both eczema and tinea. Excluded by user decision.'
+  skindiseasebd:
+  - label_raw: Tinea Ringworm
+    n_images: 632
+  - label_raw: Dermatitis
+    n_images: 604
+  - label_raw: ResearchImage
+    n_images: 197

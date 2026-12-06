@@ -10,7 +10,11 @@ Train lightweight CNNs and a frozen-DINOv2 baseline on skin-disease clinical pho
 - **RQ2 — Cross-population transfer.** How far does accuracy fall for Bangladesh → India and India → Bangladesh, and how many local images per class (0, 5, 10, 20) recover it?
 - **RQ3 — Calibration and referral.** Are confidence scores calibrated under shift, and does selective referral (abstain when unsure) reduce error?
 
-The contribution is **evaluation methodology and measured numbers**, not a new architecture. Do not invent novel architectures. Do not overclaim.
+The contribution is **evaluation methodology and measured numbers**, and then **one
+model proposal that the measurements justify** (Phase 8). The evaluation comes
+first and stands on its own; the proposal must be a documented repair of a
+failure the evaluation actually found, never an architecture invented in
+advance. Do not overclaim.
 
 ## 1. Hard rules (never break these)
 
@@ -236,6 +240,32 @@ calib: {n_bins: 15}
 7. Phase 7.
 
 Commit often, small commits, no data files. After every phase print a 5-line status: what ran, what passed, what the numbers were, what is blocked, what you need from the user.
+
+### Phase 8 — Model proposal (only after Phases 4-6 report real numbers)
+
+**Rule: no architecture work starts until RQ1, RQ2 and RQ3 have measured numbers in `results/`.** The proposal must name the failure it repairs and cite the table that shows it.
+
+**The proposal this data supports: use the body site together with the image.**
+
+Both datasets record where the lesion is, for every row: DermaCon `Body_part` (5,450/5,450, 49 values) and SkinDisNet `Leision_location` (1,710/1,710, 40 values). The vocabularies differ, so they need a shared coarse taxonomy, but the disease-to-site pattern is consistent across both countries (scabies on hands and genitals, eczema on feet and lower legs, tinea corporis on trunk and forearms).
+
+Why this and not something else:
+- Body site is metadata, not pixels, so camera, lighting and compression cannot distort it. That is exactly the confound Method 2 quantifies.
+- Site distributions per disease agree across the two countries, so the signal should survive transfer where pixel statistics do not.
+- Several diseases are *defined* by site (tinea corporis vs cruris vs capitis), which is where the long tail lives.
+- A clinician always knows the site, so using it is realistic for decision support.
+- DermaCon's own authors put body-part concepts in a hard bottleneck and main-class accuracy **fell** from 70.41 to 68.38. That is a documented gap with a published number to improve on.
+
+**Three controls are mandatory before any gain is claimed:**
+1. image only (the Phase 3 baseline),
+2. body site only, no image — if this alone is strong, the task is partly solved by metadata and must be reported that way,
+3. image + site.
+
+Report all three with group-level bootstrap CIs and a paired Wilcoxon over folds. If the fusion does not beat image-only, say so plainly; a negative result against a published positive claim is still a result.
+
+**Honesty requirements:** this is image + routinely-available clinical metadata, not image-only classification. Never compare it against image-only numbers from other papers as though the inputs matched.
+
+---
 
 ## 8. Definition of done
 

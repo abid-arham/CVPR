@@ -56,16 +56,26 @@ class DatasetRules:
     aug_prefix_re: re.Pattern | None = None
     # True once the two rules above fully describe the dataset.
     audited: bool = False
+    # Sidecar column holding where on the body the lesion is. Named explicitly
+    # rather than matched by regex, because a wrong guess here is silent.
+    site_col: str | None = None
+    # Sidecar column holding the dataset's own coarse label, used for the
+    # well-powered within-dataset task. DermaCon's 245 Disease_label values are
+    # too long-tailed to train on directly; its 8 Main_class values are not.
+    native_label_col: str | None = None
 
 
 DATASET_RULES: dict[str, DatasetRules] = {
     # Preprocessed/"AD (1).jpg" -> Augmented/"AD (1)_01.jpg" ... "_07.jpg".
-    "skindisnet": DatasetRules(aug_suffix_re=re.compile(r"_0[1-7]$"), audited=True),
+    "skindisnet": DatasetRules(aug_suffix_re=re.compile(r"_0[1-7]$"), audited=True,
+                               site_col="Leision_location",   # sic, misspelled upstream
+                               native_label_col="Diagnosis"),
     # Every labelled file is "aug_<class>_<random>.jpeg"; no original survives,
     # so the source image is not recoverable from the filename.
     "skindiseasebd": DatasetRules(aug_prefix_re=re.compile(r"^aug_"), audited=True),
     # Raw clinical photographs only; the download ships no augmented copies.
-    "dermacon": DatasetRules(audited=True),
+    "dermacon": DatasetRules(audited=True, site_col="Body_part",
+                             native_label_col="Main_class"),
 }
 
 
@@ -103,6 +113,8 @@ class ImageRecord:
     patient_id: str = ""
     fitzpatrick: str = ""
     monk: str = ""
+    body_site: str = ""
+    label_native: str = ""
     is_augmented_copy: bool = False
 
 
@@ -214,6 +226,7 @@ def scan_dataset(dataset: str, raw_root: Path, root: Path | None = None) -> Scan
     is identical on a laptop and on Kaggle.
     """
     root = Path(root) if root is not None else Path(raw_root) / dataset
+    rules = DATASET_RULES.get(dataset)
     res = ScanResult(dataset=dataset, root=root)
     if not root.exists():
         res.notes.append(f"{root} does not exist - dataset not downloaded yet")
@@ -259,6 +272,10 @@ def scan_dataset(dataset: str, raw_root: Path, root: Path | None = None) -> Scan
                     "patient_id": str(row[pat_col]).strip() if pat_col else "",
                     "fitzpatrick": str(row[fitz_col]).strip() if fitz_col else "",
                     "monk": str(row[monk_col]).strip() if monk_col else "",
+                    "body_site": (str(row[rules.site_col]).strip()
+                                  if rules and rules.site_col in df.columns else ""),
+                    "label_native": (str(row[rules.native_label_col]).strip()
+                                     if rules and rules.native_label_col in df.columns else ""),
                 }
                 for key in _row_keys(row[file_col]):
                     candidate[key] = meta
@@ -309,6 +326,9 @@ def scan_dataset(dataset: str, raw_root: Path, root: Path | None = None) -> Scan
                 patient_id=meta.get("patient_id", ""),
                 fitzpatrick=meta.get("fitzpatrick", ""),
                 monk=meta.get("monk", ""),
+                body_site=meta.get("body_site", ""),
+                # No sidecar: the folder name is the dataset's own label too.
+                label_native=meta.get("label_native", "") or label,
                 is_augmented_copy=is_augmented(dataset, p.stem),
             )
         )

@@ -24,6 +24,57 @@ from skinxpop.utils.io import dataset_root, image_path, load_config, repo_root  
 
 LICENCE_FILE_RE = re.compile(r"(licen[cs]e|copying|terms|readme)", re.I)
 
+# What each dataset's paper or landing page claims, and how to check it against
+# the download. CLAUDE.md requires the measured value to win and the
+# disagreement to be stated, so each check returns (claim, measured, verdict).
+PAPER_CLAIMS: dict[str, list[tuple[str, str, str]]] = {
+    "dermacon": [
+        ("images", "5,450", "arXiv 2506.06099"),
+        ("patients", "3,002", "arXiv 2506.06099"),
+        ("distinct diagnoses", "245", "arXiv 2506.06099"),
+    ],
+    "skindisnet": [
+        ("original images", "1,710", "Data in Brief 63 (2025) 112239"),
+        ("augmented images", "11,970", "Data in Brief 63 (2025) 112239"),
+        ("patients", "416", "Data in Brief 63 (2025) 112239"),
+        ("classes", "6", "Data in Brief 63 (2025) 112239"),
+    ],
+    "skindiseasebd": [
+        ("labelled images per variant", "1,612", "Mendeley 9ggd3shdr7 v3"),
+        ("raw images", "197 (Mendeley) vs 250 (paper)", "conflicting sources"),
+        ("classes", "5", "Mendeley 9ggd3shdr7 v3"),
+    ],
+}
+
+
+def measured_facts(a: dict) -> list[tuple[str, str]]:
+    """Measurements that correspond to the claims above."""
+    n_aug = a["aug"]
+    n_orig = a["n_images"] - n_aug
+
+    # Some downloads ship the labelled images more than once, as separate
+    # top-level variants. Count each variant so a per-variant claim can be
+    # checked instead of being compared against the inflated total.
+    per_variant: Counter = Counter()
+    for d, n in a["scan"].dir_structure.items():
+        per_variant[d.split("/")[0]] += n
+    aug_variants = sorted(v for k, v in per_variant.items() if v and v != n_orig)
+    variant_size = (f"{aug_variants[0]:,}"
+                    if aug_variants and len(set(aug_variants)) == 1
+                    else "(variants differ, see layout)")
+
+    return [
+        ("images", f"{a['n_images']:,}"),
+        ("original images", f"{n_orig:,}"),
+        ("raw images", f"{n_orig:,}"),
+        ("augmented images", f"{n_aug:,}"),
+        ("labelled images per variant", variant_size),
+        ("patients", f"{len(a['patients']):,}" if a["patients"] else "none in download"),
+        ("distinct diagnoses", f"{len(a['labels']):,}"),
+        ("classes", f"{len(a['labels']):,}"),
+    ]
+
+
 
 def licence_text(root: Path, max_chars: int = 600) -> str:
     """Return licence text shipped with the download, or a clear 'not found'."""
@@ -184,6 +235,45 @@ def write_report(audits: list[dict], raw_root: Path, out_path: Path) -> None:
                   md_table(["path", "error"], [[p, e] for p, e in a["corrupt"][:25]]), ""]
         else:
             L += ["### Corrupt / unreadable files", "", "None.", ""]
+
+        L += ["### Claimed vs measured", "",
+              "The paper's claim is on the left; what the files actually contain is",
+              "on the right. Where they disagree, the measured value is authoritative.",
+              ""]
+        facts = dict(measured_facts(a))
+        rows = []
+        for name, claim, src in PAPER_CLAIMS.get(ds, []):
+            got = facts.get(name, "(not measured)")
+            claim_n = "".join(ch for ch in claim if ch.isdigit())
+            got_n = "".join(ch for ch in got if ch.isdigit())
+            if claim_n and got_n and claim_n == got_n:
+                verdict = "agrees"
+            elif claim_n and got_n:
+                verdict = "**DISAGREES**"
+            else:
+                verdict = "see note"
+            rows.append([name, claim, got, verdict, src])
+        L += [md_table(["quantity", "claimed", "measured", "verdict", "source"], rows), ""]
+        if ds == "skindiseasebd":
+            L += ["The 197-vs-250 raw-image conflict is settled: the download holds",
+                  f"**{a['n_images'] - a['aug']} raw images** in one flat, unlabelled folder.",
+                  "They carry no class label, and no file links an augmented image back",
+                  "to a raw one, so this dataset cannot support a leakage-safe labelled",
+                  "split. It is used for RQ1 only.", "",
+                  "The class count reads 6 against a claimed 5 because the unlabelled",
+                  "raw folder contributes its own directory name, `ResearchImage`, as a",
+                  "label. That is a folder name and not a diagnosis. It stays in",
+                  "`unmapped:` and those rows carry no usable label.", ""]
+        if ds == "skindisnet":
+            L += ["The download ships the same images twice, as `SkinDisNet/` and",
+                  "`SkinDisNet_2/`, renamed. Only `SkinDisNet_2/` carries the metadata",
+                  "CSV with patient ids, so the config points at that copy alone;",
+                  "scanning both would double the dataset with exact duplicates.", ""]
+        if ds == "dermacon":
+            L += ["`Skin_Metadata.tab` is named for a tab-separated file but is in fact",
+                  "comma-separated. The loader sniffs the delimiter rather than trusting",
+                  "the extension; read as TSV the file yields one fused column and every",
+                  "patient id, label and skin-tone value is silently lost.", ""]
 
         L += ["### Licence found in download", "", licence_text(scan.root), ""]
         if scan.notes:
