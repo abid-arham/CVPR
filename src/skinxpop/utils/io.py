@@ -60,6 +60,32 @@ def resolve(cfg: dict[str, Any], key: str) -> Path:
     return repo_root() / cfg["paths"][key]
 
 
+def dataset_root(cfg: dict[str, Any], dataset: str) -> Path:
+    """Where `dataset`'s files live.
+
+    Order: SKINXPOP_ROOT_<DATASET> env var, then the config's `root`, then the
+    default `<paths.raw>/<dataset>`. The env var is what lets the same config
+    run unchanged on Kaggle, where the data is mounted read-only elsewhere.
+    """
+    env = os.environ.get(f"SKINXPOP_ROOT_{dataset.upper()}")
+    if env:
+        return Path(env)
+    root = (cfg.get("datasets", {}).get(dataset) or {}).get("root")
+    if root:
+        return repo_root() / root
+    return resolve(cfg, "raw") / dataset
+
+
+def image_path(cfg: dict[str, Any], rel_path: str) -> Path:
+    """Absolute path of a `metadata.csv` row.
+
+    `rel_path` is "<dataset>/<path within that dataset's root>", so the CSV is
+    portable across machines even though the roots are not.
+    """
+    dataset, _, rest = str(rel_path).partition("/")
+    return dataset_root(cfg, dataset) / rest
+
+
 def save_yaml(obj: Any, path: str | Path, header: str = "") -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

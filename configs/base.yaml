@@ -47,7 +47,21 @@ paths:
   results: results
   reports: reports
 
+# `root` is where the download actually lives, relative to the repo root.
+# Omit it and the default `<paths.raw>/<dataset>` is used. It exists because
+# the project volume is exFAT, which supports no symlinks, so the 22 GB of
+# images cannot be linked into data/raw/. Override per machine with
+# SKINXPOP_ROOT_<DATASET> (Kaggle sets these to /kaggle/input/...).
+# `metadata.csv` paths stay "<dataset>/<path within root>" on every machine.
 datasets:
-  dermacon:      {country: IN}
-  skindisnet:    {country: BD}
-  skindiseasebd: {country: BD}
+  dermacon:
+    country: IN
+    root: datasets/dataverse_files
+  skindisnet:
+    country: BD
+    # SkinDisNet ships the same 13,680 images twice; only SkinDisNet_2 has the
+    # metadata CSV with patient ids, so point at that copy alone.
+    root: "datasets/SkinDisNet A Multi-Class Clinical Images and Metad (1)/SkinDisNet A Multi-Class Clinical Images and Metad/SkinDisNet_2"
+  skindiseasebd:
+    country: BD
+    root: "datasets/SkinDiseaseBD A Dataset of Common Skin Disease Ima"

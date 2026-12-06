@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from skinxpop.data import label_map as lm  # noqa: E402
 from skinxpop.data.loaders import scan_dataset  # noqa: E402
 from skinxpop.data.metadata import build_metadata, validate_metadata  # noqa: E402
-from skinxpop.utils.io import load_config, load_yaml, repo_root, save_yaml  # noqa: E402
+from skinxpop.utils.io import dataset_root, load_config, load_yaml, repo_root, save_yaml  # noqa: E402
 
 LABEL_MAP_HEADER = """# Raw diagnosis label -> shared label.   DRAFT - needs human review.
 #
@@ -59,7 +59,7 @@ def main() -> int:
 
     scans = []
     for ds in cfg["datasets"]:
-        scan = scan_dataset(ds, raw_root)
+        scan = scan_dataset(ds, raw_root, root=dataset_root(cfg, ds))
         print(f"{ds}: {len(scan.records)} images ({scan.label_source})")
         for note in scan.notes:
             print(f"   - {note}")

@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from skinxpop.data.loaders import find_tables, probe_image, scan_dataset  # noqa: E402
-from skinxpop.utils.io import load_config, repo_root  # noqa: E402
+from skinxpop.utils.io import dataset_root, image_path, load_config, repo_root  # noqa: E402
 
 LICENCE_FILE_RE = re.compile(r"(licen[cs]e|copying|terms|readme)", re.I)
 
@@ -44,8 +44,8 @@ def licence_text(root: Path, max_chars: int = 600) -> str:
     return "\n\n".join(out)
 
 
-def audit_one(dataset: str, raw_root: Path) -> dict:
-    scan = scan_dataset(dataset, raw_root)
+def audit_one(dataset: str, raw_root: Path, cfg: dict) -> dict:
+    scan = scan_dataset(dataset, raw_root, root=dataset_root(cfg, dataset))
     n_images = len(scan.records)
     print(f"\n=== {dataset} ===")
     print(f"root: {scan.root}")
@@ -59,7 +59,7 @@ def audit_one(dataset: str, raw_root: Path) -> dict:
     probes, corrupt = [], []
     sizes, formats = Counter(), Counter()
     for i, rec in enumerate(scan.records, 1):
-        info = probe_image(raw_root / rec.path)
+        info = probe_image(image_path(cfg, rec.path))
         probes.append(info)
         if info["corrupt"]:
             corrupt.append((rec.path, info["error"]))
@@ -86,6 +86,14 @@ def audit_one(dataset: str, raw_root: Path) -> dict:
     return {"dataset": dataset, "scan": scan, "n_images": n_images, "probes": probes,
             "labels": labels, "sizes": sizes, "formats": formats, "corrupt": corrupt,
             "patients": patients, "fitz": fitz, "monk": monk, "aug": aug}
+
+
+def _rel(path: Path) -> str:
+    """Repo-relative when possible; dataset roots may sit outside the repo."""
+    try:
+        return str(path.relative_to(repo_root()))
+    except ValueError:
+        return str(path)
 
 
 def md_table(header: list[str], rows: list[list]) -> str:
@@ -120,7 +128,7 @@ def write_report(audits: list[dict], raw_root: Path, out_path: Path) -> None:
 
     for a in audits:
         ds, scan = a["dataset"], a["scan"]
-        L += [f"## {ds}", "", f"- root: `{scan.root.relative_to(repo_root())}`",
+        L += [f"## {ds}", "", f"- root: `{_rel(scan.root)}`",
               f"- images found: **{a['n_images']}**",
               f"- label source: {scan.label_source}",
               f"- patient_id source: {scan.patient_source}",
@@ -197,7 +205,7 @@ def main() -> int:
     raw_root = root / cfg["paths"]["raw"]
     datasets = args.datasets or list(cfg["datasets"].keys())
 
-    audits = [audit_one(ds, raw_root) for ds in datasets]
+    audits = [audit_one(ds, raw_root, cfg) for ds in datasets]
     write_report(audits, raw_root, root / "reports" / "dataset_audit.md")
 
     empty = [a["dataset"] for a in audits if not a["n_images"]]
