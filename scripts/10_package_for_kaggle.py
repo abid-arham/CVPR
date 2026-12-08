@@ -87,7 +87,9 @@ def tar_variant(src: Path, dest: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--username", required=True, help="your Kaggle username")
+    ap.add_argument("--username", default=None,
+                    help="your Kaggle username. Only needed for the kaggle CLI; "
+                         "the browser uploader asks for the title itself.")
     ap.add_argument("--out", default="dist/kaggle")
     ap.add_argument("--variants", nargs="*", default=list(VARIANTS))
     ap.add_argument("--dry-run", action="store_true")
@@ -184,11 +186,15 @@ def main() -> int:
     }
     (out / "MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
-    (out / "dataset-metadata.json").write_text(json.dumps({
-        "title": TITLE,
-        "id": f"{args.username}/{SLUG}",
-        "licenses": [{"name": "other"}],
-    }, indent=2) + "\n")
+    # Only the CLI reads this file. Without a username there is nothing valid
+    # to put in `id`, and a wrong one makes `kaggle datasets create` fail in a
+    # confusing way, so the file is left out instead of guessed.
+    if args.username:
+        (out / "dataset-metadata.json").write_text(json.dumps({
+            "title": TITLE,
+            "id": f"{args.username}/{SLUG}",
+            "licenses": [{"name": "other"}],
+        }, indent=2) + "\n")
 
     (out / "README.md").write_text(f"""# skinxpop cache
 
@@ -226,12 +232,18 @@ python scripts/04_extract_embeddings.py --variant h0 --batch-size 64
     print(f"""
 Upload it yourself; this script never touches your account.
 
-  pip install kaggle          # then put your token at ~/.kaggle/kaggle.json
-  kaggle datasets create -p {out}
+In Chrome, no local Kaggle setup needed:
+  1. kaggle.com -> Datasets -> New Dataset
+  2. drag in every file listed above
+  3. title it "{SLUG}", leave it PRIVATE, then Create
 
+The sources are CC BY-NC and forbid redistribution. Keep the dataset private.
+""" + ("" if not args.username else f"""Or with the CLI, if you prefer:
+  pip install kaggle    # token at ~/.kaggle/kaggle.json
+  kaggle datasets create -p {out}
 `kaggle datasets create` is PRIVATE by default. Do not add --public.
-Later updates: kaggle datasets version -p {out} -m "<what changed>"
-""")
+Later: kaggle datasets version -p {out} -m "<what changed>"
+"""))
     return 0
 
 
