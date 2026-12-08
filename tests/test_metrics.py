@@ -1,0 +1,123 @@
+"""Guards on the numbers RQ1-RQ3 are reported with."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from skinxpop.eval.metrics import (
+    aggregate_runs, bootstrap_ci_over_groups, compute_metrics, paired_wilcoxon,
+    verdict,
+)
+
+
+def test_perfect_and_chance_predictions():
+    y = np.array([0, 0, 1, 1, 2, 2])
+    perfect = compute_metrics(y, y)
+    assert perfect == pytest.approx({"accuracy": 1.0, "balanced_accuracy": 1.0,
+                                     "macro_f1": 1.0})
+    allone = compute_metrics(y, np.zeros_like(y))
+    assert allone["balanced_accuracy"] == pytest.approx(1 / 3)
+
+
+def test_balanced_accuracy_punishes_majority_guessing():
+    """Plain accuracy flatters an imbalanced set; balanced accuracy does not."""
+    y = np.array([0] * 95 + [1] * 5)
+    pred = np.zeros_like(y)
+    m = compute_metrics(y, pred)
+    assert m["accuracy"] == pytest.approx(0.95)
+    assert m["balanced_accuracy"] == pytest.approx(0.5)
+
+
+def test_empty_input_is_nan_not_zero():
+    m = compute_metrics([], [])
+    assert all(np.isnan(v) for v in m.values()), "an absent score must not read as 0.0"
+
+
+def test_bootstrap_resamples_groups_not_images():
+    """13 photographs of one patient are one observation, not 13.
+
+    Duplicating every image inside its group must not shrink the interval;
+    duplicating the number of independent groups must.
+    """
+    rng = np.random.default_rng(0)
+    n_groups = 40
+    g = np.repeat(np.arange(n_groups), 2)
+    y = rng.integers(0, 2, n_groups).repeat(2)
+    pred = y.copy()
+    flip = rng.choice(len(y), size=len(y) // 5, replace=False)
+    pred[flip] = 1 - pred[flip]
+
+    _, lo_a, hi_a = bootstrap_ci_over_groups(y, pred, g, seed=0)
+    # Same groups, each image repeated five times instead of two.
+    idx = np.repeat(np.arange(len(y)), 5)
+    _, lo_b, hi_b = bootstrap_ci_over_groups(y[idx], pred[idx], g[idx], seed=0)
+    width_a, width_b = hi_a - lo_a, hi_b - lo_b
+    assert abs(width_a - width_b) < 0.08, (
+        f"duplicating images inside groups changed the interval "
+        f"{width_a:.3f} -> {width_b:.3f}; the bootstrap is resampling images")
+
+
+def test_more_groups_narrows_the_interval():
+    rng = np.random.default_rng(1)
+    widths = []
+    for n in (20, 400):
+        g = np.arange(n)
+        y = rng.integers(0, 2, n)
+        pred = y.copy()
+        flip = rng.choice(n, size=n // 5, replace=False)
+        pred[flip] = 1 - pred[flip]
+        _, lo, hi = bootstrap_ci_over_groups(y, pred, g, seed=0)
+        widths.append(hi - lo)
+    assert widths[1] < widths[0], "more independent groups must give a tighter interval"
+
+
+def test_interval_brackets_the_point_estimate():
+    rng = np.random.default_rng(2)
+    g = np.arange(100)
+    y = rng.integers(0, 3, 100)
+    pred = rng.integers(0, 3, 100)
+    pt, lo, hi = bootstrap_ci_over_groups(y, pred, g, seed=0)
+    assert lo <= pt <= hi
+
+
+def test_too_few_groups_gives_nan_not_a_fake_interval():
+    pt, lo, hi = bootstrap_ci_over_groups([0, 1], [0, 1], ["g", "g"], seed=0)
+    assert np.isnan(lo) and np.isnan(hi), "one group cannot support an interval"
+    assert not np.isnan(pt)
+
+
+def test_aggregate_ignores_nan_runs():
+    recs = [{"m": 0.8}, {"m": 0.6}, {"m": float("nan")}]
+    a = aggregate_runs(recs, "m")
+    assert a["n"] == 2 and a["mean"] == pytest.approx(0.7)
+    assert aggregate_runs([], "m")["n"] == 0
+
+
+def test_wilcoxon_needs_enough_pairs_before_claiming_a_difference():
+    """CLAUDE.md forbids 'better' without a paired test."""
+    a = [0.70, 0.72, 0.69]
+    b = [0.60, 0.61, 0.59]
+    r = paired_wilcoxon(a, b)
+    assert np.isnan(r["p_value"]), "3 pairs must not yield a p-value"
+    assert verdict(r["p_value"]).startswith("statistically tied")
+
+
+def test_wilcoxon_detects_a_consistent_difference():
+    a = [0.80, 0.82, 0.79, 0.81, 0.83, 0.80, 0.82]
+    b = [0.60, 0.62, 0.59, 0.61, 0.63, 0.60, 0.62]
+    r = paired_wilcoxon(a, b)
+    assert r["n_pairs"] == 7
+    assert r["p_value"] < 0.05 and verdict(r["p_value"]) == "different"
+    assert r["median_diff"] == pytest.approx(0.20, abs=0.01)
+
+
+def test_identical_models_are_tied_not_different():
+    a = [0.7] * 8
+    r = paired_wilcoxon(a, list(a))
+    assert np.isnan(r["p_value"])
+    assert verdict(r["p_value"]).startswith("statistically tied")
+
+
+def test_unpaired_inputs_are_rejected():
+    with pytest.raises(ValueError, match="unpaired"):
+        paired_wilcoxon([0.1, 0.2], [0.1])
