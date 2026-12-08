@@ -551,8 +551,8 @@ on the right. Where they disagree, the measured value is authoritative.
 
 | quantity | claimed | measured | verdict | source |
 | --- | --- | --- | --- | --- |
-| labelled images per variant | 1,612 | (not measured) | see note | Mendeley 9ggd3shdr7 v3 |
-| raw images | 197 (Mendeley) vs 250 (paper) | (not measured) | see note | conflicting sources |
+| labelled images per variant | 1,612 | 1,612 | agrees | Mendeley 9ggd3shdr7 v3 |
+| raw images | 197 (Mendeley) vs 250 (paper) | 197 | **DISAGREES** | conflicting sources |
 | classes | 5 | 6 | **DISAGREES** | Mendeley 9ggd3shdr7 v3 |
 
 The 197-vs-250 raw-image conflict is settled: the download holds
@@ -560,6 +560,11 @@ The 197-vs-250 raw-image conflict is settled: the download holds
 They carry no class label, and no file links an augmented image back
 to a raw one, so this dataset cannot support a leakage-safe labelled
 split. It is used for RQ1 only.
+
+The class count reads 6 against a claimed 5 because the unlabelled
+raw folder contributes its own directory name, `ResearchImage`, as a
+label. That is a folder name and not a diagnosis. It stays in
+`unmapped:` and those rows carry no usable label.
 
 ### Licence found in download
 
