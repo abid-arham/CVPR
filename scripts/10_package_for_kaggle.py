@@ -23,6 +23,11 @@ commit, the config hash, per-variant file counts and a SHA-256 for every
 archive. Without that, "a fresh clone reproduces the tables" (CLAUDE.md 8) is
 a claim nobody can check.
 
+**The code travels with the data.** This repository has no git remote, so a
+Kaggle notebook cannot clone it. `code.tar` carries src, scripts, configs and
+tests, CLAUDE.md included -- `repo_root()` finds the project by looking for
+that file, and without it every configured path resolves somewhere else.
+
 **Many small files are the wrong shape for Kaggle.** 63,744 cached JPEGs
 mounted one by one make a notebook crawl. Each variant becomes one `.tar`,
 extracted to /kaggle/working in about a minute. The tars are stored, not
@@ -46,6 +51,10 @@ from skinxpop.data.harmonize import VARIANTS  # noqa: E402
 from skinxpop.utils.io import config_hash, git_commit, load_config, repo_root  # noqa: E402
 
 SLUG = "skinxpop-cache"
+# repo_root() looks for the nearest CLAUDE.md, so it must be in the code tar
+# or every configured path resolves somewhere else on Kaggle.
+CODE = ("src", "scripts", "configs", "tests", "pyproject.toml", "CLAUDE.md",
+        "README.md", "pytest.ini", "setup.cfg")
 TITLE = "skinxpop cache (private, CC BY-NC sources, do not make public)"
 SOURCES = {
     "dermacon": "DermaCon-IN, Madarkar et al. - Dataverse",
@@ -123,6 +132,26 @@ def main() -> int:
     tar_variant(stage, out / "processed.tar")
     shutil.rmtree(stage)
 
+    code_stage = out / "_code_stage"
+    shutil.rmtree(code_stage, ignore_errors=True)
+    code_stage.mkdir()
+    n_code = 0
+    for rel in CODE:
+        src_p = root / rel
+        if not src_p.exists():
+            continue
+        dst = code_stage / rel
+        if src_p.is_dir():
+            shutil.copytree(src_p, dst,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            n_code += sum(1 for _ in dst.rglob("*") if _.is_file())
+        else:
+            shutil.copy2(src_p, dst)
+            n_code += 1
+    tar_variant(code_stage, out / "code.tar")
+    shutil.rmtree(code_stage)
+    print(f"  code.tar: {n_code} files")
+
     archives = {}
     for v, d, n, b in plan:
         tar = out / f"images_{v}.tar"
@@ -141,6 +170,9 @@ def main() -> int:
         "variants": archives,
         "metadata_sha256": None if args.no_checksums else sha256(meta_csv),
         "n_split_files": n_splits,
+        "n_code_files": n_code,
+        "code_tar_sha256": (None if args.no_checksums
+                            else sha256(out / "code.tar")),
         "processed_tar_sha256": (None if args.no_checksums
                                  else sha256(out / "processed.tar")),
         "licence": "Sources are CC BY-NC. KEEP THIS KAGGLE DATASET PRIVATE. "
@@ -170,20 +202,21 @@ In a Kaggle notebook, rebuild the cache tree before any script runs:
 
 ```bash
 IN=/kaggle/input/{SLUG}
+mkdir -p /kaggle/working/skinxpop && tar -xf $IN/code.tar -C /kaggle/working/skinxpop
+cd /kaggle/working/skinxpop
 for v in {' '.join(v for v, *_ in plan)}; do
-  mkdir -p /kaggle/working/cache/images/$v
-  tar -xf $IN/images_$v.tar -C /kaggle/working/cache/images/$v
+  mkdir -p cache/images/$v && tar -xf $IN/images_$v.tar -C cache/images/$v
 done
-mkdir -p /kaggle/working/data/processed
-tar -xf $IN/processed.tar -C /kaggle/working/data/processed
+mkdir -p data/processed && tar -xf $IN/processed.tar -C data/processed
 ```
 
-Then, from the repo checkout, point the config at it and run:
+Everything then sits under the repo root, so no path override is needed:
 
 ```bash
-export SKINXPOP_CACHE_ROOT=/kaggle/working/cache/embeddings
 python scripts/04_extract_embeddings.py --variant h0 --batch-size 64
 ```
+
+`notebooks/kaggle_run.ipynb` does all of the above.
 """)
 
     print(f"\nwrote {out}")
