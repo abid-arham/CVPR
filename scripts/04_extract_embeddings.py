@@ -9,6 +9,10 @@ Writes cache/embeddings/<variant>/<dataset>.npy plus a matching
 
 Resumable: an existing cache is loaded and only the missing image_ids are
 computed, then the two are merged. Works on CPU; a T4 is roughly 20x faster.
+
+The cache is flushed to disk every CHECKPOINT_EVERY images, not only at the
+end. A CPU pass over DermaCon takes about half an hour; a kill at minute 29
+used to throw all of it away.
 """
 from __future__ import annotations
 
@@ -27,6 +31,7 @@ from skinxpop.utils.io import load_config, repo_root  # noqa: E402
 from skinxpop.utils.seed import set_seed  # noqa: E402
 
 MODEL_NAME = "facebook/dinov2-base"
+CHECKPOINT_EVERY = 512
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
@@ -35,6 +40,23 @@ def load_cached(emb_path: Path, idx_path: Path):
     if emb_path.exists() and idx_path.exists():
         return np.load(emb_path), idx_path.read_text().split()
     return None, []
+
+
+def save_cache(emb_path: Path, idx_path: Path, mat, ids) -> None:
+    """Write embeddings and their index atomically.
+
+    A kill between the two writes would leave an index that does not describe
+    the matrix beside it, and the next run would resume from a lie. Writing to
+    temporary names and renaming keeps the pair consistent.
+    """
+    tmp_emb = emb_path.with_suffix(".npy.tmp")
+    tmp_idx = idx_path.with_suffix(".txt.tmp")
+    # np.save() appends ".npy" to a name that lacks it, so write the handle.
+    with open(tmp_emb, "wb") as fh:
+        np.save(fh, np.asarray(mat, dtype=np.float32))
+    tmp_idx.write_text("\n".join(ids))
+    tmp_emb.replace(emb_path)
+    tmp_idx.replace(idx_path)
 
 
 def build_model(device):
@@ -123,24 +145,28 @@ def main() -> int:
         loader = DataLoader(ImageList(todo["path"], cache_root, transform),
                             batch_size=args.batch_size, shuffle=False,
                             num_workers=args.num_workers)
-        chunks, t0, seen = [], time.time(), 0
+        todo_ids = list(todo["image_id"])
+        have_mat = ([cached] if cached is not None and len(cached) else [])
+        have_ids = list(cached_ids)
+        chunks, t0, seen, flushed = [], time.time(), 0, 0
         for batch in loader:
             out = model(pixel_values=batch.to(device))
             chunks.append(out.last_hidden_state[:, 0].float().cpu().numpy())
             seen += len(batch)
+            if seen - flushed >= CHECKPOINT_EVERY:
+                save_cache(emb_path, idx_path,
+                           np.concatenate(have_mat + chunks, axis=0),
+                           have_ids + todo_ids[:seen])
+                flushed = seen
             rate = seen / max(time.time() - t0, 1e-9)
             print(f"  {seen}/{len(todo)}  {rate:.1f} img/s  "
                   f"eta {(len(todo)-seen)/max(rate,1e-9)/60:.1f} min", end="\r", flush=True)
         print()
 
-        new = np.concatenate(chunks, axis=0)
-        new_ids = list(todo["image_id"])
-        if cached is not None and len(cached):
-            new = np.concatenate([cached, new], axis=0)
-            new_ids = cached_ids + new_ids
-        np.save(emb_path, new.astype(np.float32))
-        idx_path.write_text("\n".join(new_ids))
-        print(f"  wrote {emb_path}  shape={new.shape}")
+        mat = np.concatenate(have_mat + chunks, axis=0)
+        ids = have_ids + todo_ids[:seen]
+        save_cache(emb_path, idx_path, mat, ids)
+        print(f"  wrote {emb_path}  shape={mat.shape}")
 
     return 0
 
