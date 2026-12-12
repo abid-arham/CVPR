@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Every table and figure, from results/ only (CLAUDE.md Phase 7).
+
+    python scripts/09_make_tables_figures.py
+
+Reads `results/` and writes `results/tables/*.md` and
+`results/figures/*.png`. It touches no image, no checkpoint and no dataset,
+so a fresh clone with only `results/` reproduces every figure in the report.
+That is the definition-of-done test in CLAUDE.md section 8.
+
+Anything missing is reported and skipped. A half-finished project should
+still produce the figures it has earned, and should say plainly which ones it
+has not.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from skinxpop.utils.io import load_logits, repo_root  # noqa: E402
+
+DONE, SKIP = [], []
+
+
+def note(ok: bool, what: str, why: str = "") -> None:
+    (DONE if ok else SKIP).append(what if ok else f"{what}  ({why})")
+
+
+def to_markdown(csv: Path, out: Path) -> None:
+    """Hand-rolled, because pandas.to_markdown needs `tabulate` and
+    CLAUDE.md asks for a small dependency list."""
+    df = pd.read_csv(csv)
+    num = df.select_dtypes("number").columns
+    df[num] = df[num].round(4)
+    head = "| " + " | ".join(map(str, df.columns)) + " |"
+    rule = "| " + " | ".join("---" for _ in df.columns) + " |"
+    body = ["| " + " | ".join("" if pd.isna(v) else str(v) for v in row) + " |"
+            for row in df.itertuples(index=False)]
+    out.write_text(f"<!-- generated from {csv.name}; do not edit -->\n\n"
+                   + "\n".join([head, rule, *body]) + "\n")
+
+
+def fig_rq1(tables: Path, figs: Path):
+    import matplotlib.pyplot as plt
+    f = tables / "rq1.csv"
+    if not f.exists():
+        return note(False, "rq1_leaky_vs_grouped.png", "no rq1.csv")
+    df = pd.read_csv(f)
+    df["label"] = df["dataset"] + "\n" + df.get("model", "dino_probe").astype(str)
+    x = np.arange(len(df))
+    fig, ax = plt.subplots(figsize=(1.9 * len(df) + 3, 4.2))
+    for off, mode, colour in ((-0.19, "grouped", "#1f4e79"),
+                              (0.19, "leaky", "#8a3d10")):
+        mean = df[f"{mode}_balanced_accuracy_mean"]
+        std = df.get(f"{mode}_balanced_accuracy_std", pd.Series(0, index=df.index))
+        ax.bar(x + off, mean, 0.36, yerr=std, capsize=4, label=mode,
+               color=colour, alpha=0.9)
+    for i, r in df.iterrows():
+        d = r["delta_balanced_accuracy"]
+        top = max(r["grouped_balanced_accuracy_mean"],
+                  r["leaky_balanced_accuracy_mean"])
+        ax.text(i, top + 0.045, f"Δ {d:+.3f}", ha="center", fontsize=9)
+        if not bool(r.get("grouped_valid", True)):
+            ax.text(i, 0.02, "grouped\nnot valid", ha="center", fontsize=7.5,
+                    color="#8a3d10")
+    ax.set_xticks(x, df["label"], fontsize=9)
+    ax.set_ylabel("balanced accuracy")
+    ax.set_title("RQ1: a leaky split against a group-aware split")
+    ax.set_ylim(0, 1.0)
+    ax.legend(frameon=False)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(figs / "rq1_leaky_vs_grouped.png", dpi=150)
+    plt.close(fig)
+    note(True, "rq1_leaky_vs_grouped.png")
+
+
+def fig_rq2(tables: Path, figs: Path):
+    import matplotlib.pyplot as plt
+    f = tables / "rq2.csv"
+    if not f.exists():
+        return note(False, "rq2_recovery.png", "no rq2.csv")
+    df = pd.read_csv(f)
+    shots = df[df.arm == "source_plus_k"]
+    if shots.empty:
+        return note(False, "rq2_recovery.png", "no k-shot rows")
+    fig, ax = plt.subplots(figsize=(7, 4.6))
+    for (src, tgt), g in shots.groupby(["source", "target"]):
+        g = g.sort_values("k_shot")
+        ax.errorbar(g.k_shot, g.balanced_accuracy_mean,
+                    yerr=g.balanced_accuracy_std, marker="o", capsize=3,
+                    label=f"{src} -> {tgt}")
+    for (src, tgt), g in df[df.arm == "target_upper_bound"].groupby(
+            ["source", "target"]):
+        ax.axhline(g.balanced_accuracy_mean.mean(), ls="--", lw=1,
+                   color="#5a6472")
+        ax.text(0.02, g.balanced_accuracy_mean.mean() + 0.008,
+                f"{tgt} target-only ceiling", fontsize=8, color="#5a6472")
+    ax.set_xlabel("target images per class (k)")
+    ax.set_ylabel("balanced accuracy")
+    ax.set_title("RQ2: how far a few local images recover the drop")
+    ax.legend(frameon=False)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(figs / "rq2_recovery.png", dpi=150)
+    plt.close(fig)
+    note(True, "rq2_recovery.png")
+
+
+def fig_confound(tables: Path, figs: Path):
+    import matplotlib.pyplot as plt
+    f = tables / "confound_probe.csv"
+    if not f.exists():
+        return note(False, "confound_probe.png", "no confound_probe.csv")
+    df = pd.read_csv(f)
+    df = df[df.reliable] if "reliable" in df else df
+    if df.empty:
+        return note(False, "confound_probe.png", "no reliable rows")
+    fig, ax = plt.subplots(figsize=(7.6, 4.4))
+    for pair, g in df.groupby("pair"):
+        for scope, gg in g.groupby("scope"):
+            gg = gg.sort_values("variant")
+            ax.plot(gg.variant, gg.excess_over_chance, marker="o",
+                    label=f"{pair} | {scope}", alpha=0.85)
+    ax.axhline(0, color="#1a1a1a", lw=0.8)
+    ax.set_ylabel("balanced accuracy above chance")
+    ax.set_xlabel("harmonisation step")
+    ax.set_title("Can a probe name the dataset? Lower is better")
+    ax.legend(frameon=False, fontsize=7.5, ncol=2)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(figs / "confound_probe.png", dpi=150)
+    plt.close(fig)
+    note(True, "confound_probe.png")
+
+
+def _pick_logits(logits_dir: Path, limit: int = 6):
+    return sorted(logits_dir.glob("*.npz"))[:limit]
+
+
+def fig_reliability(root: Path, figs: Path):
+    import matplotlib.pyplot as plt
+    from skinxpop.eval.calibration import (
+        apply_temperature, fit_temperature, reliability, softmax,
+    )
+    files = _pick_logits(root / "results" / "logits")
+    if not files:
+        return note(False, "reliability.png", "no logits")
+    fig, axes = plt.subplots(1, 2, figsize=(9.5, 4.3), sharey=True)
+    for ax, (tag, use_T) in zip(axes, (("before", False), ("after", True))):
+        ax.plot([0, 1], [0, 1], ls="--", lw=1, color="#5a6472")
+        for f in files:
+            z = load_logits(f)
+            if "val_logits" not in z:
+                continue
+            T = fit_temperature(z["val_logits"], z["val_y"]) if use_T else 1.0
+            p = softmax(apply_temperature(z["logits"], T))
+            r = reliability(p, z["y_true"], n_bins=15)
+            m = r["bin_count"] > 0
+            ax.plot(r["bin_conf"][m], r["bin_acc"][m], marker=".", lw=1,
+                    alpha=0.75)
+        ax.set_title(f"{tag} temperature scaling")
+        ax.set_xlabel("stated confidence")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[0].set_ylabel("observed accuracy")
+    fig.suptitle("RQ3: reliability diagrams")
+    fig.tight_layout()
+    fig.savefig(figs / "reliability.png", dpi=150)
+    plt.close(fig)
+    note(True, "reliability.png")
+
+
+def fig_risk_coverage(root: Path, figs: Path):
+    import matplotlib.pyplot as plt
+    from skinxpop.eval.calibration import softmax
+    from skinxpop.eval.selective import aurc, risk_coverage
+    files = _pick_logits(root / "results" / "logits")
+    if not files:
+        return note(False, "risk_coverage.png", "no logits")
+    fig, ax = plt.subplots(figsize=(7, 4.4))
+    for f in files:
+        z = load_logits(f)
+        p = softmax(z["logits"])
+        rc = risk_coverage(p, z["y_true"])
+        ax.plot(rc["coverage"], rc["risk"], lw=1.2,
+                label=f"{f.stem[:34]}  AURC {aurc(p, z['y_true']):.3f}")
+    ax.set_xlabel("coverage (share of cases the model keeps)")
+    ax.set_ylabel("error among accepted cases")
+    ax.set_title("RQ3: risk against coverage")
+    ax.legend(frameon=False, fontsize=7)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(figs / "risk_coverage.png", dpi=150)
+    plt.close(fig)
+    note(True, "risk_coverage.png")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", default=None)
+    ap.parse_args()
+
+    import matplotlib
+    matplotlib.use("Agg")
+
+    root = repo_root()
+    tables, figs = root / "results" / "tables", root / "results" / "figures"
+    figs.mkdir(parents=True, exist_ok=True)
+    if not tables.is_dir():
+        print(f"{tables} does not exist -- nothing to render")
+        return 1
+
+    for csv in sorted(tables.glob("*.csv")):
+        to_markdown(csv, tables / f"{csv.stem}.md")
+        note(True, f"{csv.stem}.md")
+
+    fig_rq1(tables, figs)
+    fig_rq2(tables, figs)
+    fig_confound(tables, figs)
+    fig_reliability(root, figs)
+    fig_risk_coverage(root, figs)
+
+    print(f"=== wrote {len(DONE)} outputs to results/ ===")
+    for d in DONE:
+        print(f"  + {d}")
+    if SKIP:
+        print(f"=== skipped {len(SKIP)} ===")
+        for s in SKIP:
+            print(f"  - {s}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

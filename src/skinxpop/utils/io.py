@@ -125,3 +125,46 @@ def read_jsonl(path: str | Path) -> list[dict[str, Any]]:
         return []
     with open(path) as fh:
         return [json.loads(line) for line in fh if line.strip()]
+
+
+def load_logits(path) -> dict:
+    """Read a logits npz from either writer, with labels as integer indices.
+
+    `scripts/05_run_rq1.py` saves `y_true` as the raw label STRINGS, because
+    sklearn's classes are strings. `src/skinxpop/train.py` saves integer
+    indices, because a torch loss needs them. Both are correct locally and
+    the two are incompatible, so Phase J normalises here rather than in every
+    reader: whatever a run wrote, this returns indices into `classes`.
+
+    allow_pickle is required because a pandas object column lands in the file
+    as an object array. These files are written by this repository, so that
+    is not a trust boundary.
+    """
+    import numpy as np
+
+    z = np.load(path, allow_pickle=True)
+    out = {k: z[k] for k in z.files}
+    classes = [str(c) for c in out.get("classes", [])]
+
+    def as_index(y):
+        y = np.asarray(y)
+        if y.size == 0:
+            return y.astype(np.int64)
+        if np.issubdtype(y.dtype, np.integer):
+            return y.astype(np.int64)
+        if not classes:
+            raise ValueError(f"{path} has non-integer labels and no classes")
+        pos = {c: i for i, c in enumerate(classes)}
+        missing = sorted({str(v) for v in y} - set(pos))
+        if missing:
+            raise ValueError(f"{path}: labels absent from classes: {missing}")
+        return np.array([pos[str(v)] for v in y], dtype=np.int64)
+
+    for key in ("y_true", "val_y"):
+        if key in out:
+            out[key] = as_index(out[key])
+    out["classes"] = np.array(classes)
+    for key in ("groups", "image_ids", "val_groups"):
+        if key in out:
+            out[key] = np.asarray(out[key]).astype(str)
+    return out

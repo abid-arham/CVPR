@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""RQ3: calibration and selective referral, offline (CLAUDE.md Phase 6).
+
+    python scripts/07_run_rq3.py
+
+Reads `results/logits/*.npz` and nothing else. No model is loaded and nothing
+is retrained, which is the point: every CNN run saved its validation and test
+logits, so this phase costs seconds and reproduces from a fresh clone.
+
+Each run is scored three ways:
+
+* **uncalibrated** - the raw logits.
+* **temperature on validation** - a single T fitted on that run's own
+  validation logits, then applied to its test logits. Never fitted on test.
+* **selective referral** - abstain below a confidence threshold, and report
+  the error among the cases kept, at 100, 90 and 80 percent coverage.
+
+A model can be accurate and still untrustworthy. ECE says whether its stated
+confidence matches its hit rate, and AURC says whether that confidence at
+least ORDERS the errors well enough for referral to help.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from skinxpop.eval.calibration import (  # noqa: E402
+    apply_temperature, calibration_report, fit_temperature,
+)
+from skinxpop.eval.selective import selective_report  # noqa: E402
+from skinxpop.utils.io import (  # noqa: E402
+    load_config, load_logits, read_jsonl, repo_root,
+)
+
+
+def run_meta(runs: list[dict]) -> dict[str, dict]:
+    """run_id -> the provenance line it wrote, so filenames are never parsed."""
+    keep = ("rq", "model", "dataset", "mode", "variant", "seed", "fold",
+            "source", "target", "k_shot")
+    return {r["run_id"]: {k: r.get(k) for k in keep}
+            for r in runs if r.get("run_id")}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n-bins", type=int, default=None)
+    ap.add_argument("--config", default=None)
+    args = ap.parse_args()
+
+    cfg = load_config(args.config)
+    root = repo_root()
+    n_bins = args.n_bins or cfg["calib"]["n_bins"]
+    logits_dir = root / "results" / "logits"
+    files = sorted(logits_dir.glob("*.npz"))
+    if not files:
+        print(f"no logits in {logits_dir} -- run scripts/05_run_rq1.py or "
+              "scripts/11_train_cnn.py first")
+        return 1
+
+    meta = run_meta(read_jsonl(root / "results" / "runs.jsonl"))
+    rows, skipped = [], []
+    for f in files:
+        z = load_logits(f)
+        need = {"logits", "y_true", "val_logits", "val_y"}
+        if not need <= set(z):
+            skipped.append(f"{f.name}: missing {sorted(need - set(z))}")
+            continue
+        test_logits, test_y = z["logits"], z["y_true"]
+        val_logits, val_y = z["val_logits"], z["val_y"]
+        if len(test_y) == 0 or len(np.unique(test_y)) < 2:
+            skipped.append(f"{f.name}: fewer than two classes in test")
+            continue
+
+        T = fit_temperature(val_logits, val_y)
+        row = {"run_id": f.stem, **meta.get(f.stem, {}),
+               "n_test": int(len(test_y)),
+               "n_classes": int(test_logits.shape[1])}
+        for tag, temp in (("raw", 1.0), ("tscaled", T)):
+            r = calibration_report(test_logits, test_y, n_bins=n_bins, T=temp)
+            for k, v in r.items():
+                row[f"{tag}_{k}" if k != "temperature" else "temperature"] = v
+        from skinxpop.eval.calibration import softmax
+        for tag, temp in (("raw", 1.0), ("tscaled", T)):
+            s = selective_report(softmax(apply_temperature(test_logits, temp)),
+                                 test_y)
+            for k, v in s.items():
+                row[f"{tag}_{k}"] = v
+        rows.append(row)
+        print(f"  {f.stem:52s} T={T:5.2f}  ece {row['raw_ece']:.4f} -> "
+              f"{row['tscaled_ece']:.4f}  aurc {row['raw_aurc']:.4f}  "
+              f"acc@80 {row['raw_acc@80']:.4f}")
+
+    if not rows:
+        print("\nNo run was scorable.")
+        for s in skipped[:10]:
+            print(f"  ! {s}")
+        return 1
+
+    df = pd.DataFrame(rows)
+    tables = root / "results" / "tables"
+    tables.mkdir(parents=True, exist_ok=True)
+    df.to_csv(tables / "rq3_per_run.csv", index=False)
+
+    keys = [k for k in ("model", "dataset", "mode", "variant") if k in df]
+    agg = (df.groupby(keys, dropna=False)
+           .agg(n_runs=("run_id", "count"),
+                temperature=("temperature", "mean"),
+                ece_raw=("raw_ece", "mean"), ece_tscaled=("tscaled_ece", "mean"),
+                nll_raw=("raw_nll", "mean"), nll_tscaled=("tscaled_nll", "mean"),
+                brier_raw=("raw_brier", "mean"),
+                aurc=("raw_aurc", "mean"),
+                acc_100=("raw_acc@100", "mean"),
+                acc_90=("raw_acc@90", "mean"),
+                acc_80=("raw_acc@80", "mean"))
+           .reset_index())
+    agg.to_csv(tables / "rq3.csv", index=False)
+
+    print("\n=== RQ3: calibration and referral ===")
+    print(agg.to_string(index=False))
+    worse = agg[agg.ece_tscaled > agg.ece_raw]
+    if len(worse):
+        print(f"\nNote: temperature scaling did not lower ECE for "
+              f"{len(worse)} of {len(agg)} groups. That is a real finding, "
+              "not a bug: it means the miscalibration is not a simple "
+              "sharpness problem.")
+    if skipped:
+        print(f"\nskipped {len(skipped)}; first few:")
+        for s in skipped[:6]:
+            print(f"  ! {s}")
+    print(f"\nwrote {tables / 'rq3.csv'} and rq3_per_run.csv")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
