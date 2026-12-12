@@ -23,7 +23,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from skinxpop.utils.io import load_logits, repo_root  # noqa: E402
+from skinxpop.eval.metrics import aggregate_runs, paired_wilcoxon, verdict  # noqa: E402
+from skinxpop.utils.io import load_logits, read_jsonl, repo_root  # noqa: E402
 
 DONE, SKIP = [], []
 
@@ -44,6 +45,51 @@ def to_markdown(csv: Path, out: Path) -> None:
             for row in df.itertuples(index=False)]
     out.write_text(f"<!-- generated from {csv.name}; do not edit -->\n\n"
                    + "\n".join([head, rule, *body]) + "\n")
+
+
+def table_rq1(root: Path, tables: Path):
+    """Rebuild rq1.csv from runs.jsonl, for EVERY model.
+
+    scripts/05_run_rq1.py writes the probe's own rows as it goes, and
+    scripts/11_train_cnn.py appends one line per CNN fold. Neither can see
+    the other, so the combined table is assembled here, where Phase 7 says
+    all tables are made. The paired Wilcoxon runs over folds matched by
+    (seed, fold), which is CLAUDE.md's condition for calling any difference
+    real rather than "statistically tied".
+    """
+    runs = [r for r in read_jsonl(root / "results" / "runs.jsonl")
+            if r.get("rq") == "rq1" and r.get("mode") in ("grouped", "leaky")]
+    if not runs:
+        return note(False, "rq1.csv", "no rq1 rows in runs.jsonl")
+    df = pd.DataFrame(runs)
+    rows = []
+    for (ds, model), g in df.groupby(["dataset", "model"]):
+        row = {"dataset": ds, "model": model,
+               "variant": g["variant"].iloc[0],
+               "grouped_valid": bool(g.get("grouped_valid",
+                                           pd.Series([True])).iloc[0])}
+        for metric in ("accuracy", "balanced_accuracy", "macro_f1"):
+            for mode in ("grouped", "leaky"):
+                a = aggregate_runs(g[g["mode"] == mode].to_dict("records"), metric)
+                row[f"{mode}_{metric}_mean"] = a["mean"]
+                row[f"{mode}_{metric}_std"] = a["std"]
+                row[f"{mode}_n_runs"] = a["n"]
+            row[f"delta_{metric}"] = (row[f"leaky_{metric}_mean"]
+                                      - row[f"grouped_{metric}_mean"])
+        # Pair folds by (seed, fold): the same partition under both protocols.
+        key = ["seed", "fold"]
+        a = g[g["mode"] == "leaky"].sort_values(key)
+        b = g[g["mode"] == "grouped"].sort_values(key)
+        n = min(len(a), len(b))
+        w = paired_wilcoxon(a["balanced_accuracy"].to_numpy()[:n],
+                            b["balanced_accuracy"].to_numpy()[:n])
+        row.update({"wilcoxon_p": w["p_value"], "n_pairs": w["n_pairs"],
+                    "median_paired_diff": w["median_diff"],
+                    "verdict": verdict(w["p_value"])})
+        rows.append(row)
+    out = pd.DataFrame(rows).sort_values(["dataset", "model"])
+    out.to_csv(tables / "rq1.csv", index=False)
+    note(True, f"rq1.csv ({len(out)} dataset x model rows)")
 
 
 def fig_rq1(tables: Path, figs: Path):
@@ -217,6 +263,9 @@ def main() -> int:
     if not tables.is_dir():
         print(f"{tables} does not exist -- nothing to render")
         return 1
+
+    tables.mkdir(parents=True, exist_ok=True)
+    table_rq1(root, tables)
 
     for csv in sorted(tables.glob("*.csv")):
         to_markdown(csv, tables / f"{csv.stem}.md")

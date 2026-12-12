@@ -32,6 +32,7 @@ from skinxpop.utils.seed import set_seed  # noqa: E402
 
 MODEL_NAME = "facebook/dinov2-base"
 CHECKPOINT_EVERY = 512
+PROGRESS_EVERY = 1024   # only when stdout is not a terminal
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
@@ -159,9 +160,20 @@ def main() -> int:
                            have_ids + todo_ids[:seen])
                 flushed = seen
             rate = seen / max(time.time() - t0, 1e-9)
-            print(f"  {seen}/{len(todo)}  {rate:.1f} img/s  "
-                  f"eta {(len(todo)-seen)/max(rate,1e-9)/60:.1f} min", end="\r", flush=True)
-        print()
+            # A carriage return redraws one line on a terminal, but Jupyter and
+            # a log file keep every redraw, which turns the progress into one
+            # unreadable line thousands of characters long. So: overwrite on a
+            # terminal, and report every PROGRESS_EVERY images anywhere else.
+            if sys.stdout.isatty():
+                print(f"  {seen}/{len(todo)}  {rate:.1f} img/s  "
+                      f"eta {(len(todo)-seen)/max(rate,1e-9)/60:.1f} min",
+                      end="\r", flush=True)
+            elif seen % PROGRESS_EVERY < args.batch_size or seen == len(todo):
+                print(f"  {seen}/{len(todo)}  {rate:.1f} img/s  "
+                      f"eta {(len(todo)-seen)/max(rate,1e-9)/60:.1f} min",
+                      flush=True)
+        if sys.stdout.isatty():
+            print()
 
         mat = np.concatenate(have_mat + chunks, axis=0)
         ids = have_ids + todo_ids[:seen]
