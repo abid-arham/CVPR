@@ -24,7 +24,9 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from skinxpop.eval.metrics import aggregate_runs, paired_wilcoxon, verdict  # noqa: E402
-from skinxpop.utils.io import load_logits, read_jsonl, repo_root  # noqa: E402
+from skinxpop.utils.io import (  # noqa: E402
+    dedupe_runs, load_logits, read_jsonl, repo_root,
+)
 
 DONE, SKIP = [], []
 
@@ -57,8 +59,12 @@ def table_rq1(root: Path, tables: Path):
     (seed, fold), which is CLAUDE.md's condition for calling any difference
     real rather than "statistically tied".
     """
-    runs = [r for r in read_jsonl(root / "results" / "runs.jsonl")
-            if r.get("rq") == "rq1" and r.get("mode") in ("grouped", "leaky")]
+    raw = [r for r in read_jsonl(root / "results" / "runs.jsonl")
+           if r.get("rq") == "rq1" and r.get("mode") in ("grouped", "leaky")]
+    runs = dedupe_runs(raw)
+    if len(raw) != len(runs):
+        note(True, f"dropped {len(raw) - len(runs)} duplicate rq1 rows "
+                   "(a re-run appended the same folds again)")
     if not runs:
         return note(False, "rq1.csv", "no rq1 rows in runs.jsonl")
     df = pd.DataFrame(runs)

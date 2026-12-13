@@ -121,3 +121,32 @@ def test_identical_models_are_tied_not_different():
 def test_unpaired_inputs_are_rejected():
     with pytest.raises(ValueError, match="unpaired"):
         paired_wilcoxon([0.1, 0.2], [0.1])
+
+
+def test_dedupe_runs_keeps_the_last_record_per_run_id():
+    """A re-run appends the same fold again; a paired test must not count it twice."""
+    from skinxpop.utils.io import dedupe_runs
+    recs = [{"run_id": "a", "v": 1}, {"run_id": "b", "v": 2},
+            {"run_id": "a", "v": 3}, {"run_id": "c", "v": 4}]
+    out = dedupe_runs(recs)
+    assert [r["run_id"] for r in out] == ["a", "b", "c"], "order must be first-seen"
+    assert out[0]["v"] == 3, "the later record must win"
+
+
+def test_dedupe_runs_keeps_records_that_have_no_key():
+    """Dropping an unkeyed record would lose evidence."""
+    from skinxpop.utils.io import dedupe_runs
+    recs = [{"x": 1}, {"run_id": "a"}, {"x": 2}, {"run_id": "a"}]
+    assert len(dedupe_runs(recs)) == 3
+
+
+def test_dedupe_runs_changes_the_mean_not_at_all_but_the_pair_count_yes():
+    """The exact failure seen on Kaggle: means unaffected, n inflated."""
+    import numpy as np
+    from skinxpop.utils.io import dedupe_runs
+    folds = [{"run_id": f"f{i}", "balanced_accuracy": 0.3 + 0.01 * i}
+             for i in range(10)]
+    doubled = folds + folds
+    mean = lambda rs: float(np.mean([r["balanced_accuracy"] for r in rs]))
+    assert mean(doubled) == pytest.approx(mean(folds))
+    assert len(doubled) == 20 and len(dedupe_runs(doubled)) == 10

@@ -127,6 +127,31 @@ def read_jsonl(path: str | Path) -> list[dict[str, Any]]:
         return [json.loads(line) for line in fh if line.strip()]
 
 
+def dedupe_runs(records: list[dict], key: str = "run_id") -> list[dict]:
+    """Keep the last record per run_id, in first-seen order.
+
+    `append_jsonl` appends unconditionally, which is right: the file is an
+    append-only log and losing history would hide that a run was repeated.
+    But a re-run of the same cell writes the same deterministic result twice,
+    and a paired test over the result would then count one fold as two. That
+    leaves the means unchanged and makes every p-value optimistic.
+
+    So the log stays complete and the readers de-duplicate. A record without
+    the key is kept, because dropping it would lose evidence.
+    """
+    out, pos = [], {}
+    for r in records:
+        k = r.get(key)
+        if k is None:
+            out.append(r)
+        elif k in pos:
+            out[pos[k]] = r
+        else:
+            pos[k] = len(out)
+            out.append(r)
+    return out
+
+
 def load_logits(path) -> dict:
     """Read a logits npz from either writer, with labels as integer indices.
 
