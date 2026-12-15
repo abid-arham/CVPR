@@ -64,6 +64,10 @@ def main() -> int:
                          "so the run_id gets a suffix and the result lands in "
                          "its own file.")
     ap.add_argument("--aug", choices=AUG_STRENGTHS, default=None)
+    ap.add_argument("--smoke", action="store_true",
+                    help="a timing run. Suffixes the run_id so it cannot "
+                         "collide with a real fold, and marks the record so "
+                         "no table can read it as a result.")
     ap.add_argument("--no-pretrained", action="store_true")
     ap.add_argument("--no-resume", action="store_true")
     ap.add_argument("--config", default=None)
@@ -99,8 +103,12 @@ def main() -> int:
 
     # The tag is empty for the baseline recipe, so every run_id already on
     # disk keeps its name and Phase H still recognises it as done.
+    # A timing run trains for one epoch on a real fold, so its score is
+    # meaningless. Without a distinct run_id it would write to the real
+    # fold's logits file, Phase H would then skip that fold as "done", and a
+    # one-epoch model would enter rq1.csv as a finished result.
     run_id = (f"{args.model}_{args.dataset}_{args.mode}_{args.variant}"
-              f"_s{args.seed}_f{args.fold}{tag}")
+              f"_s{args.seed}_f{args.fold}{tag}{'_smoke' if args.smoke else ''}")
     set_seed(args.seed)
 
     loaders, space, notes = build_loaders(
@@ -141,7 +149,8 @@ def main() -> int:
                 "fold": args.fold, "split_file": split_file.name,
                 "git_commit": git_commit(), "config_hash": config_hash(cfg),
                 "ci_low": lo, "ci_high": hi, "epochs_cfg": epochs,
-                "limit": args.limit, "drop_rate": drop_rate, "aug": aug,
+                "limit": args.limit, "smoke": bool(args.smoke),
+                "drop_rate": drop_rate, "aug": aug,
                 "recipe": tag or "baseline"})
     append_jsonl(rec, root / "results" / "runs.jsonl")
 

@@ -1,0 +1,1 @@
+{"run_id": "mobilenetv3_large_100_dermacon_grouped_h0_s0_f0_smoke", "epoch": 0, "train_loss": 2.7283939123153687, "val_macro_f1": 0.22857142857142856, "val_balanced_accuracy": 0.3333333333333333, "lr_head": 0.0, "seconds": 2.2, "best": 0.22857142857142856, "bad_epochs": 0}

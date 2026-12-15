@@ -13,6 +13,8 @@ results/*.pt
 # are the evidence behind every number in the report.
 *.npy
 *.npz
+# ...the one exception to the blanket *.npz rule above:
+!results/logits/*.npz
 
 # Python
 __pycache__/

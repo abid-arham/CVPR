@@ -171,8 +171,14 @@ def _fold(run_id, mode, seed, fold, acc, **extra):
             **extra}
 
 
-def test_a_smoke_run_never_reaches_the_rq1_table(tmp_path):
-    """`limit` is only set by a smoke test. Its score is meaningless."""
+def test_a_timing_run_never_reaches_the_rq1_table(tmp_path):
+    """A timing run is `--limit` (a subset) or `--smoke` (one epoch).
+
+    The `--smoke` case is the dangerous one. It trains one epoch on a REAL
+    fold, so without its own run_id it would overwrite that fold's logits,
+    Phase H would skip the fold as finished, and a one-epoch model would be
+    reported as a result with nothing to show that it was.
+    """
     import json
     mod = _load_table_builder()
     runs = tmp_path / "results" / "runs.jsonl"
@@ -181,7 +187,8 @@ def test_a_smoke_run_never_reaches_the_rq1_table(tmp_path):
     for i in range(5):
         rows.append(_fold(f"g{i}", "grouped", 0, i, 0.40))
         rows.append(_fold(f"l{i}", "leaky", 0, i, 0.60))
-    rows.append(_fold("smoke", "grouped", 0, 9, 0.01, limit=24))
+    rows.append(_fold("sub", "grouped", 0, 9, 0.01, limit=24))
+    rows.append(_fold("g0_smoke", "grouped", 0, 0, 0.02, smoke=True))
     runs.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
 
     tables = tmp_path / "results" / "tables"
@@ -191,7 +198,7 @@ def test_a_smoke_run_never_reaches_the_rq1_table(tmp_path):
 
     out = pd.read_csv(tables / "rq1.csv")
     assert len(out) == 1
-    assert out.grouped_n_runs.iloc[0] == 5, "the smoke run was counted"
+    assert out.grouped_n_runs.iloc[0] == 5, "a timing run was counted"
     assert out.grouped_balanced_accuracy_mean.iloc[0] == pytest.approx(0.40)
 
 

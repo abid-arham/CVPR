@@ -59,11 +59,11 @@ def table_rq1(root: Path, tables: Path):
     (seed, fold), which is CLAUDE.md's condition for calling any difference
     real rather than "statistically tied".
     """
-    # `limit` is only ever set by a smoke test, which trains on a couple of
-    # dozen images. Its score is meaningless and must not reach a table.
+    # A timing run is either `--limit` (a subset) or `--smoke` (one epoch).
+    # Either way its score is meaningless and must not reach a table.
     raw = [r for r in read_jsonl(root / "results" / "runs.jsonl")
            if r.get("rq") == "rq1" and r.get("mode") in ("grouped", "leaky")
-           and not r.get("limit")]
+           and not r.get("limit") and not r.get("smoke")]
     runs = dedupe_runs(raw)
     if len(raw) != len(runs):
         note(True, f"dropped {len(raw) - len(runs)} duplicate rq1 rows "

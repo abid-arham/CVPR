@@ -66,11 +66,12 @@ def main() -> int:
 
     all_runs = read_jsonl(root / "results" / "runs.jsonl")
     meta = run_meta(all_runs)
-    smoke = {r["run_id"] for r in all_runs if r.get("limit") and r.get("run_id")}
+    smoke = {r["run_id"] for r in all_runs
+             if (r.get("limit") or r.get("smoke")) and r.get("run_id")}
     rows, skipped = [], []
     for f in files:
         if f.stem in smoke:
-            skipped.append(f"{f.name}: a smoke run (trained on a subset)")
+            skipped.append(f"{f.name}: a timing run, not a result")
             continue
         z = load_logits(f)
         need = {"logits", "y_true", "val_logits", "val_y"}
