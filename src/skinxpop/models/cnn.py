@@ -18,14 +18,41 @@ from __future__ import annotations
 MODELS = ("mobilenetv3_large_100", "efficientnet_b0")
 
 
-def build_model(name: str, n_classes: int, pretrained: bool = True):
-    """An ImageNet-pretrained backbone with a new classifier of `n_classes`."""
+def build_model(name: str, n_classes: int, pretrained: bool = True,
+                drop_rate: float = 0.0):
+    """An ImageNet-pretrained backbone with a new classifier of `n_classes`.
+
+    `drop_rate` is dropout before the classifier. Both backbones ship with it
+    at 0.0, so without this argument there is no dropout anywhere in the
+    network -- only the 46 or 49 BatchNorm layers, which stabilise training
+    but do not regularise it the same way.
+
+    It defaults to 0.0 so the runs already on disk stay reproducible. Raising
+    it changes the recipe, and a changed recipe must not be mixed into one
+    table; `recipe_tag` keeps the two apart.
+    """
     import timm
     if name not in MODELS:
         raise ValueError(f"unknown model {name!r}; expected one of {MODELS}")
     if n_classes < 2:
         raise ValueError(f"n_classes must be at least 2, got {n_classes}")
-    return timm.create_model(name, pretrained=pretrained, num_classes=n_classes)
+    if not 0.0 <= drop_rate < 1.0:
+        raise ValueError(f"drop_rate must be in [0, 1), got {drop_rate}")
+    return timm.create_model(name, pretrained=pretrained,
+                             num_classes=n_classes, drop_rate=drop_rate)
+
+
+def recipe_tag(drop_rate: float = 0.0, aug: str = "mild") -> str:
+    """A short suffix naming a non-baseline training recipe.
+
+    The baseline returns "" so every run_id already on disk keeps its name and
+    Phase H's skip-if-done check still recognises it. Any other recipe gets a
+    distinct suffix, so a regularised run writes its own logits file instead
+    of overwriting a baseline one and quietly mixing two recipes in one table.
+    """
+    if drop_rate == 0.0 and aug == "mild":
+        return ""
+    return f"_d{int(round(drop_rate * 100)):02d}{aug[0]}"
 
 
 def head_parameter_ids(model) -> set[int]:

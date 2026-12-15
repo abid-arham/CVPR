@@ -64,9 +64,14 @@ def main() -> int:
               "scripts/11_train_cnn.py first")
         return 1
 
-    meta = run_meta(read_jsonl(root / "results" / "runs.jsonl"))
+    all_runs = read_jsonl(root / "results" / "runs.jsonl")
+    meta = run_meta(all_runs)
+    smoke = {r["run_id"] for r in all_runs if r.get("limit") and r.get("run_id")}
     rows, skipped = [], []
     for f in files:
+        if f.stem in smoke:
+            skipped.append(f"{f.name}: a smoke run (trained on a subset)")
+            continue
         z = load_logits(f)
         need = {"logits", "y_true", "val_logits", "val_y"}
         if not need <= set(z):

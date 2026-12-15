@@ -32,16 +32,48 @@ LABEL_COL = "label_native"
 SPLIT_NAMES = ("train", "val", "test")
 
 
-def train_transform(img_size: int):
-    """CLAUDE.md Phase 3.2: RandomResizedCrop 0.7-1.0, flip, mild jitter."""
+AUG_STRENGTHS = ("mild", "strong")
+
+
+def train_transform(img_size: int, strength: str = "mild"):
+    """Training augmentation. "mild" is CLAUDE.md Phase 3.2, unchanged.
+
+    "strong" exists because the CNNs overfit. Across 47 completed runs the
+    training loss fell by a median of 41x while validation macro-F1 stopped
+    improving near 0.41, and on DermaCon the fine-tuned MobileNetV3 scored
+    0.339 where the FROZEN probe scored 0.518. A network that loses to a
+    linear probe on its own features is memorising.
+
+    Two deliberate limits on how far "strong" goes.
+
+    **No rotation.** A rotated photograph needs padded corners, and this
+    project already learned what padding does: SkinDisNet's sheared copies
+    pad about 12 percent of the frame with black, which collapsed their
+    perceptual hashes and merged 416 patients into 64 groups. A vertical flip
+    gives the same orientation invariance -- a lesion photograph has no
+    canonical up -- and pads nothing.
+
+    **Hue is barely touched.** Erythema is diagnostic in dermatology, so a
+    large hue shift would destroy signal rather than regularise. Brightness,
+    contrast and saturation are raised instead.
+    """
     from torchvision import transforms
-    return transforms.Compose([
-        transforms.RandomResizedCrop(img_size, scale=(0.7, 1.0), antialias=True),
+    if strength not in AUG_STRENGTHS:
+        raise ValueError(f"unknown strength {strength!r}; expected {AUG_STRENGTHS}")
+    strong = strength == "strong"
+    ops = [
+        transforms.RandomResizedCrop(img_size, antialias=True,
+                                     scale=(0.5, 1.0) if strong else (0.7, 1.0)),
         transforms.RandomHorizontalFlip(),
-        transforms.ColorJitter(0.2, 0.2, 0.2),
-        transforms.ToTensor(),
-        transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
-    ])
+    ]
+    if strong:
+        ops.append(transforms.RandomVerticalFlip())
+        ops.append(transforms.ColorJitter(0.3, 0.3, 0.3, 0.02))
+    else:
+        ops.append(transforms.ColorJitter(0.2, 0.2, 0.2))
+    ops += [transforms.ToTensor(),
+            transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD)]
+    return transforms.Compose(ops)
 
 
 def eval_transform(img_size: int):
@@ -127,7 +159,7 @@ def _attach(split_df: pd.DataFrame, meta: pd.DataFrame) -> dict[str, pd.DataFram
 
 def build_loaders(split_df: pd.DataFrame, meta: pd.DataFrame, cache_root: Path,
                   img_size: int = 224, batch_size: int = 32,
-                  num_workers: int = 2, seed: int = 0,
+                  num_workers: int = 2, seed: int = 0, aug: str = "mild",
                   ) -> tuple[dict, LabelSpace, list[str]]:
     """Loaders for train, val and test, plus the fixed class order.
 
@@ -157,7 +189,8 @@ def build_loaders(split_df: pd.DataFrame, meta: pd.DataFrame, cache_root: Path,
     for name in SPLIT_NAMES:
         f = frames[name]
         is_train = name == "train"
-        tf = train_transform(img_size) if is_train else eval_transform(img_size)
+        tf = (train_transform(img_size, aug) if is_train
+              else eval_transform(img_size))
         ds = SkinDataset(f, cache_root, tf, space)
         gen = torch.Generator().manual_seed(seed) if is_train else None
         out[name] = (DataLoader(ds, batch_size=batch_size, shuffle=is_train,

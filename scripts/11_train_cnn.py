@@ -25,7 +25,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from skinxpop.data.dataset import build_loaders  # noqa: E402
 from skinxpop.data.splits import read_split  # noqa: E402
 from skinxpop.eval.metrics import bootstrap_ci_over_groups  # noqa: E402
-from skinxpop.models.cnn import MODELS, build_model, count_parameters  # noqa: E402
+from skinxpop.data.dataset import AUG_STRENGTHS  # noqa: E402
+from skinxpop.models.cnn import (  # noqa: E402
+    MODELS, build_model, count_parameters, recipe_tag,
+)
 from skinxpop.train import TrainConfig, fit, save_logits  # noqa: E402
 from skinxpop.utils.io import (  # noqa: E402
     append_jsonl, config_hash, git_commit, load_config, repo_root,
@@ -34,9 +37,14 @@ from skinxpop.utils.seed import set_seed  # noqa: E402
 
 
 def trim(split_df: pd.DataFrame, limit: int) -> pd.DataFrame:
-    """Cap each split at `limit` rows, for a smoke test only."""
+    """Cap each split at `limit` rows, for a smoke test only.
+
+    GroupBy.head() rather than groupby().apply(): newer pandas excludes the
+    grouping column from the frame handed to apply(), so the result came back
+    without its `split` column and every later lookup failed.
+    """
     return (split_df.groupby("split", group_keys=False)
-            .apply(lambda g: g.head(limit)).reset_index(drop=True))
+            .head(limit).reset_index(drop=True))
 
 
 def main() -> int:
@@ -51,6 +59,11 @@ def main() -> int:
     ap.add_argument("--batch-size", type=int, default=None)
     ap.add_argument("--num-workers", type=int, default=2)
     ap.add_argument("--limit", type=int, default=None, help="smoke test only")
+    ap.add_argument("--drop-rate", type=float, default=None,
+                    help="dropout before the classifier. Changes the recipe, "
+                         "so the run_id gets a suffix and the result lands in "
+                         "its own file.")
+    ap.add_argument("--aug", choices=AUG_STRENGTHS, default=None)
     ap.add_argument("--no-pretrained", action="store_true")
     ap.add_argument("--no-resume", action="store_true")
     ap.add_argument("--config", default=None)
@@ -61,6 +74,10 @@ def main() -> int:
     tr = cfg["train"]
     epochs = args.epochs or tr["epochs"]
     batch = args.batch_size or tr["batch_size"]
+    drop_rate = (tr.get("drop_rate", 0.0) if args.drop_rate is None
+                 else args.drop_rate)
+    aug = args.aug or tr.get("aug", "mild")
+    tag = recipe_tag(drop_rate, aug)
 
     cache_root = root / "cache" / "images" / args.variant
     if not cache_root.is_dir():
@@ -80,13 +97,16 @@ def main() -> int:
     if args.limit:
         split_df = trim(split_df, args.limit)
 
+    # The tag is empty for the baseline recipe, so every run_id already on
+    # disk keeps its name and Phase H still recognises it as done.
     run_id = (f"{args.model}_{args.dataset}_{args.mode}_{args.variant}"
-              f"_s{args.seed}_f{args.fold}")
+              f"_s{args.seed}_f{args.fold}{tag}")
     set_seed(args.seed)
 
     loaders, space, notes = build_loaders(
         split_df, meta, cache_root, img_size=cfg["img_size"],
-        batch_size=batch, num_workers=args.num_workers, seed=args.seed)
+        batch_size=batch, num_workers=args.num_workers, seed=args.seed,
+        aug=aug)
     frames = {k: v[1] for k, v in loaders.items()}
     for n in notes:
         print(f"  note: {n}")
@@ -97,8 +117,10 @@ def main() -> int:
           f"test groups {frames['test']['group_id'].nunique()}")
 
     model = build_model(args.model, len(space),
-                        pretrained=not args.no_pretrained)
+                        pretrained=not args.no_pretrained, drop_rate=drop_rate)
     print(f"  params {count_parameters(model)}")
+    print(f"  recipe drop_rate={drop_rate} aug={aug}"
+          f"{'  (baseline)' if not tag else f'  tag={tag}'}")
 
     tc = TrainConfig(epochs=epochs, lr_head=tr["lr_head"],
                      lr_backbone=tr["lr_backbone"], wd=tr["wd"],
@@ -119,7 +141,8 @@ def main() -> int:
                 "fold": args.fold, "split_file": split_file.name,
                 "git_commit": git_commit(), "config_hash": config_hash(cfg),
                 "ci_low": lo, "ci_high": hi, "epochs_cfg": epochs,
-                "limit": args.limit})
+                "limit": args.limit, "drop_rate": drop_rate, "aug": aug,
+                "recipe": tag or "baseline"})
     append_jsonl(rec, root / "results" / "runs.jsonl")
 
     print(f"  TEST balanced_accuracy={result['balanced_accuracy']:.4f} "

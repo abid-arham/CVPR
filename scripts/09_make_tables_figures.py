@@ -59,8 +59,11 @@ def table_rq1(root: Path, tables: Path):
     (seed, fold), which is CLAUDE.md's condition for calling any difference
     real rather than "statistically tied".
     """
+    # `limit` is only ever set by a smoke test, which trains on a couple of
+    # dozen images. Its score is meaningless and must not reach a table.
     raw = [r for r in read_jsonl(root / "results" / "runs.jsonl")
-           if r.get("rq") == "rq1" and r.get("mode") in ("grouped", "leaky")]
+           if r.get("rq") == "rq1" and r.get("mode") in ("grouped", "leaky")
+           and not r.get("limit")]
     runs = dedupe_runs(raw)
     if len(raw) != len(runs):
         note(True, f"dropped {len(raw) - len(runs)} duplicate rq1 rows "
@@ -69,8 +72,9 @@ def table_rq1(root: Path, tables: Path):
         return note(False, "rq1.csv", "no rq1 rows in runs.jsonl")
     df = pd.DataFrame(runs)
     rows = []
-    for (ds, model), g in df.groupby(["dataset", "model"]):
-        row = {"dataset": ds, "model": model,
+    df["recipe"] = df.get("recipe", pd.Series(["baseline"] * len(df))).fillna("baseline")
+    for (ds, model, rec), g in df.groupby(["dataset", "model", "recipe"]):
+        row = {"dataset": ds, "model": model, "recipe": rec,
                "variant": g["variant"].iloc[0],
                "grouped_valid": bool(g.get("grouped_valid",
                                            pd.Series([True])).iloc[0])}

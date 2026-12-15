@@ -37,6 +37,14 @@ train:
   lr_backbone: 1.0e-4
   wd: 1.0e-2
   patience: 4
+  # Regularisation. The baseline is 0.0 / mild, which is what the runs already
+  # on disk used. The CNNs overfit badly under it: median training loss fell
+  # 41x across 47 runs while validation macro-F1 stalled near 0.41, and on
+  # DermaCon the fine-tuned CNN lost to the frozen probe, 0.339 against 0.518.
+  # Raise these for the regularised arm, which is a SEPARATE comparison:
+  #   --drop-rate 0.3 --aug strong
+  drop_rate: 0.0
+  aug: mild            # mild | strong
 
 ft:
   k_shots: [0, 5, 10, 20]

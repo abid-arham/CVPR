@@ -255,3 +255,82 @@ def test_saved_logits_match_the_rq1_schema(corpus, tmp_path):
     assert list(z["classes"]) == list(space.classes)
     assert len(z["image_ids"]) == len(frames["test"])
     assert set(z["y_true"]) <= set(range(len(space)))
+
+
+# --- the regularised recipe ---------------------------------------------
+
+def test_dropout_is_off_by_default_and_on_when_asked():
+    """The 47 runs already on disk used drop_rate 0.0; the default must match."""
+    import torch.nn as nn
+    base = build_model("mobilenetv3_large_100", 3, pretrained=False)
+    assert base.drop_rate == 0.0
+    assert not [m for m in base.modules()
+                if isinstance(m, nn.Dropout) and m.p > 0]
+    reg = build_model("mobilenetv3_large_100", 3, pretrained=False, drop_rate=0.3)
+    assert reg.drop_rate == 0.3
+
+
+@pytest.mark.parametrize("bad", [-0.1, 1.0, 1.5])
+def test_build_model_rejects_an_impossible_drop_rate(bad):
+    with pytest.raises(ValueError):
+        build_model("mobilenetv3_large_100", 3, pretrained=False, drop_rate=bad)
+
+
+def test_recipe_tag_is_empty_for_the_baseline_only():
+    """An empty tag keeps every run_id on disk valid; anything else must differ."""
+    from skinxpop.models.cnn import recipe_tag
+    assert recipe_tag() == ""
+    assert recipe_tag(0.0, "mild") == ""
+    tags = {recipe_tag(0.3, "strong"), recipe_tag(0.3, "mild"),
+            recipe_tag(0.5, "strong"), recipe_tag(0.0, "strong")}
+    assert "" not in tags
+    assert len(tags) == 4, "two different recipes share a tag and would collide"
+
+
+def test_strong_augmentation_is_stronger_but_still_deterministic_at_eval(corpus):
+    """Stronger training augmentation must not leak into evaluation."""
+    from PIL import Image
+    from skinxpop.data.dataset import train_transform
+    cache, meta, _ = corpus
+    im = Image.open(cache / meta.path.iloc[0]).convert("RGB")
+    mild, strong = train_transform(IMG, "mild"), train_transform(IMG, "strong")
+    spread = lambda t: float(np.std([t(im).std().item() for _ in range(12)]))
+    assert spread(strong) > spread(mild), "strong augmentation varies no more"
+    ev = eval_transform(IMG)
+    assert torch.allclose(ev(im), ev(im))
+
+
+def test_unknown_augmentation_strength_raises():
+    from skinxpop.data.dataset import train_transform
+    with pytest.raises(ValueError, match="unknown strength"):
+        train_transform(64, "extreme")
+
+
+def test_strong_augmentation_adds_no_padding(corpus):
+    """No rotation, so no black corners.
+
+    SkinDisNet's sheared copies pad about 12 percent of the frame with black,
+    which collapsed their perceptual hashes and merged 416 patients into 64
+    groups. An augmentation that reintroduces padding would repeat that.
+    """
+    from PIL import Image
+    from skinxpop.data.dataset import train_transform
+    cache, meta, _ = corpus
+    im = Image.open(cache / meta.path.iloc[0]).convert("RGB")
+    t = train_transform(IMG, "strong")
+    for _ in range(12):
+        x = t(im)
+        corners = [x[:, 0, 0], x[:, 0, -1], x[:, -1, 0], x[:, -1, -1]]
+        assert not any(float(c.abs().sum()) == 0.0 for c in corners), \
+            "a corner is exactly zero; the transform padded the frame"
+
+
+def test_loaders_accept_the_strength_and_keep_eval_clean(corpus):
+    cache, meta, split = corpus
+    loaders, _, _ = build_loaders(split, meta, cache, img_size=IMG,
+                                  batch_size=4, num_workers=0, aug="strong")
+    names = [type(o).__name__ for o in loaders["train"][0].dataset.t.transforms]
+    assert "RandomVerticalFlip" in names
+    ev = [type(o).__name__ for o in loaders["test"][0].dataset.t.transforms]
+    assert not any(n.startswith("Random") for n in ev), \
+        "an evaluation loader is applying random augmentation"

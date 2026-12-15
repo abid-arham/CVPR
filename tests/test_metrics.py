@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from skinxpop.eval.metrics import (
@@ -150,3 +151,71 @@ def test_dedupe_runs_changes_the_mean_not_at_all_but_the_pair_count_yes():
     mean = lambda rs: float(np.mean([r["balanced_accuracy"] for r in rs]))
     assert mean(doubled) == pytest.approx(mean(folds))
     assert len(doubled) == 20 and len(dedupe_runs(doubled)) == 10
+
+
+def _load_table_builder():
+    """Import table_rq1 out of the figures script, which is not a package."""
+    import importlib.util
+    from pathlib import Path
+    p = Path(__file__).resolve().parents[1] / "scripts" / "09_make_tables_figures.py"
+    spec = importlib.util.spec_from_file_location("mk", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _fold(run_id, mode, seed, fold, acc, **extra):
+    return {"run_id": run_id, "rq": "rq1", "dataset": "d", "model": "m",
+            "mode": mode, "variant": "h0", "seed": seed, "fold": fold,
+            "accuracy": acc, "balanced_accuracy": acc, "macro_f1": acc,
+            **extra}
+
+
+def test_a_smoke_run_never_reaches_the_rq1_table(tmp_path):
+    """`limit` is only set by a smoke test. Its score is meaningless."""
+    import json
+    mod = _load_table_builder()
+    runs = tmp_path / "results" / "runs.jsonl"
+    runs.parent.mkdir(parents=True)
+    rows = []
+    for i in range(5):
+        rows.append(_fold(f"g{i}", "grouped", 0, i, 0.40))
+        rows.append(_fold(f"l{i}", "leaky", 0, i, 0.60))
+    rows.append(_fold("smoke", "grouped", 0, 9, 0.01, limit=24))
+    runs.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+
+    tables = tmp_path / "results" / "tables"
+    tables.mkdir()
+    mod.DONE.clear(); mod.SKIP.clear()
+    mod.table_rq1(tmp_path, tables)
+
+    out = pd.read_csv(tables / "rq1.csv")
+    assert len(out) == 1
+    assert out.grouped_n_runs.iloc[0] == 5, "the smoke run was counted"
+    assert out.grouped_balanced_accuracy_mean.iloc[0] == pytest.approx(0.40)
+
+
+def test_two_recipes_do_not_merge_into_one_row(tmp_path):
+    """A regularised arm is a separate comparison, not extra folds."""
+    import json
+    mod = _load_table_builder()
+    runs = tmp_path / "results" / "runs.jsonl"
+    runs.parent.mkdir(parents=True)
+    rows = []
+    for i in range(5):
+        rows.append(_fold(f"bg{i}", "grouped", 0, i, 0.40, recipe="baseline"))
+        rows.append(_fold(f"bl{i}", "leaky", 0, i, 0.60, recipe="baseline"))
+        rows.append(_fold(f"rg{i}", "grouped", 0, i, 0.50, recipe="_d30s"))
+        rows.append(_fold(f"rl{i}", "leaky", 0, i, 0.55, recipe="_d30s"))
+    runs.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+
+    tables = tmp_path / "results" / "tables"
+    tables.mkdir()
+    mod.DONE.clear(); mod.SKIP.clear()
+    mod.table_rq1(tmp_path, tables)
+
+    out = pd.read_csv(tables / "rq1.csv").set_index("recipe")
+    assert set(out.index) == {"baseline", "_d30s"}
+    # The regularised arm must show the smaller leakage gap it was given.
+    assert out.loc["baseline", "delta_balanced_accuracy"] == pytest.approx(0.20)
+    assert out.loc["_d30s", "delta_balanced_accuracy"] == pytest.approx(0.05)
