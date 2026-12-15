@@ -1,0 +1,1 @@
+{"run_id": "mobilenetv3_large_100_dermacon_grouped_h0_s0_f0", "epoch": 0, "train_loss": 2.4227293729782104, "val_macro_f1": 0.17777777777777778, "val_balanced_accuracy": 0.3333333333333333, "lr_head": 0.0, "seconds": 3.0, "best": 0.17777777777777778, "bad_epochs": 0}

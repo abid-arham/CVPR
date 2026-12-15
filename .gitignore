@@ -6,7 +6,11 @@ data/*
 checkpoints/
 cache/
 results/*.pt
-results/logits/
+# results/logits/ IS committed. CLAUDE.md section 8 requires that a fresh
+# clone reproduce every table "from saved logits without retraining", which is
+# impossible while they are excluded. They are small (a few MB), they hold only
+# our own synthetic image_id and group_id, never a source patient id, and they
+# are the evidence behind every number in the report.
 *.npy
 *.npz
 
