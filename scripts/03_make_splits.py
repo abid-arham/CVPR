@@ -23,6 +23,24 @@ from skinxpop.data.splits import (  # noqa: E402
 from skinxpop.utils.io import config_hash, git_commit, load_config, load_yaml, repo_root  # noqa: E402
 
 
+def leaky_originals_split(sub, label_col, n_folds, val_frac, seed, fold):
+    """An image-level split over ORIGINAL images only.
+
+    The full leaky split mixes two different leaks, and one number cannot say
+    which caused what. This separates them:
+
+        grouped -> leaky_originals   the PATIENT leak: different photographs
+                                     of one patient land on both sides.
+        leaky_originals -> leaky     the COPY leak: augmented copies of ONE
+                                     photograph land on both sides.
+
+    SkinDisNet is 87 percent augmented copies, so without this split its
+    42-point gap has two possible causes and no way to tell them apart.
+    """
+    return leaky_split(sub[sub["is_augmented_copy"] != "True"],
+                       label_col, n_folds, val_frac, seed, fold)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=None)
@@ -58,15 +76,18 @@ def main() -> int:
                     "an image-level split and is NOT leakage-safe")
         for seed in seeds:
             for fold in range(n_folds):
-                for mode, fn in (("grouped", grouped_split), ("leaky", leaky_split)):
+                for mode, fn in (("grouped", grouped_split),
+                                 ("leaky", leaky_split),
+                                 ("leaky_originals", leaky_originals_split)):
                     assign, notes = fn(sub, "label_native", n_folds, val_frac, seed, fold)
                     if warn and mode == "grouped":
                         notes = [*notes, warn]
-                    name = f"{'leaky_' if mode == 'leaky' else ''}{ds}_{mode}_seed{seed}_fold{fold}.csv"
+                    name = (f"{'leaky_' if mode.startswith('leaky') else ''}"
+                            f"{ds}_{mode}_seed{seed}_fold{fold}.csv")
                     write_split(assign, out_dir / name,
                                 {**base_header, "dataset": ds, "mode": mode,
                                  "label_col": "label_native", "seed": seed,
-                                 "fold": fold, "n_images": len(sub),
+                                 "fold": fold, "n_images": len(assign),
                                  "n_groups": n_groups, "n_originals": n_orig},
                                 notes)
                     if seed == seeds[0] and fold == 0:
@@ -74,8 +95,12 @@ def main() -> int:
                             "dataset": ds, "mode": mode, "groups": n_groups,
                             **{p: int((assign.split == p).sum())
                                for p in ("train", "val", "test")},
+                            # Any leaky_* mode is a CONTROL, never a valid
+                            # split. leaky_originals removes the copy leak but
+                            # keeps the patient leak, so it is still leaky.
                             "valid": "NO - see note" if (warn and mode == "grouped")
-                                     else ("control" if mode == "leaky" else "yes"),
+                                     else ("control" if mode.startswith("leaky")
+                                           else "yes"),
                         })
 
     pairs = [("skindisnet", "dermacon"), ("dermacon", "skindisnet")]

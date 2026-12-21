@@ -226,3 +226,52 @@ def test_two_recipes_do_not_merge_into_one_row(tmp_path):
     # The regularised arm must show the smaller leakage gap it was given.
     assert out.loc["baseline", "delta_balanced_accuracy"] == pytest.approx(0.20)
     assert out.loc["_d30s", "delta_balanced_accuracy"] == pytest.approx(0.05)
+
+
+def test_leak_split_needs_folds_present_in_all_three_modes(tmp_path):
+    """patient_leak and copy_leak must never subtract unequal coverage.
+
+    The real failure: five seeds of `leaky` were in the log against one of
+    `leaky_originals`, and subtracting the two column means reported a
+    copy_leak of 0.006 on DermaCon -- a dataset with no augmented copies,
+    where the only correct answer is 0.
+    """
+    import json
+    mod = _load_table_builder()
+    runs = tmp_path / "results" / "runs.jsonl"
+    runs.parent.mkdir(parents=True)
+    rows = []
+    for seed in (0, 1, 2, 3, 4):
+        rows.append(_fold(f"g{seed}", "grouped", seed, 0, 0.40))
+        rows.append(_fold(f"l{seed}", "leaky", seed, 0, 0.50))
+    # leaky_originals ran for ONE seed only, and scored the same as leaky
+    rows.append(_fold("lo0", "leaky_originals", 0, 0, 0.50))
+    runs.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+
+    tables = tmp_path / "results" / "tables"; tables.mkdir()
+    mod.DONE.clear(); mod.SKIP.clear()
+    mod.table_rq1(tmp_path, tables)
+    out = pd.read_csv(tables / "rq1.csv").iloc[0]
+
+    assert out["n_leak_split_folds"] == 1, "only one fold has all three modes"
+    assert out["copy_leak_balanced_accuracy"] == pytest.approx(0.0), \
+        "leaky_originals equals leaky on this fold, so copy_leak must be 0"
+    assert out["patient_leak_balanced_accuracy"] == pytest.approx(0.10)
+
+
+def test_leak_split_is_empty_when_a_mode_never_ran(tmp_path):
+    """No leaky_originals rows at all -> report nothing, not a wrong number."""
+    import json
+    mod = _load_table_builder()
+    runs = tmp_path / "results" / "runs.jsonl"
+    runs.parent.mkdir(parents=True)
+    rows = [_fold("g0", "grouped", 0, 0, 0.40), _fold("l0", "leaky", 0, 0, 0.90)]
+    runs.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    tables = tmp_path / "results" / "tables"; tables.mkdir()
+    mod.DONE.clear(); mod.SKIP.clear()
+    mod.table_rq1(tmp_path, tables)
+    out = pd.read_csv(tables / "rq1.csv").iloc[0]
+    assert out["n_leak_split_folds"] == 0
+    assert pd.isna(out["copy_leak_balanced_accuracy"])
+    assert out["delta_balanced_accuracy"] == pytest.approx(0.50), \
+        "the ordinary leaky-minus-grouped delta must still be reported"

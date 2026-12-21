@@ -108,6 +108,8 @@ def main() -> int:
     seeds = args.seeds or cfg["seeds"]
     commit, chash = git_commit(), config_hash(cfg)
     runs_path = root / "results" / "runs.jsonl"
+    logits_dir = root / "results" / "logits"
+    logits_dir.mkdir(parents=True, exist_ok=True)
 
     files = sorted(f for f in splits_dir.glob("cross_*.csv") if CROSS_RE.match(f.name))
     if not files:
@@ -162,7 +164,18 @@ def main() -> int:
                 yk = np.concatenate([ytr, ys]) if len(Xs) else ytr
             probe = DinoProbe(seed=seed).fit(Xk, yk, Xva, yva)
             m, lo, hi = score(probe, Xte, yte, gte, seed)
-            rec = {"run_id": f"rq2_{src}_to_{tgt}_{args.variant}_s{seed}_k{k}",
+            run_id = f"rq2_{src}_to_{tgt}_{args.variant}_s{seed}_k{k}"
+            # The same schema 05 writes. 07 globs results/logits and reads its
+            # provenance out of runs.jsonl, so saving here is the whole of what
+            # cross-country calibration needs: the temperature is fitted on
+            # SOURCE validation logits and applied to TARGET test logits, which
+            # is exactly the shift question, and no model is refitted.
+            np.savez_compressed(
+                logits_dir / f"{run_id}.npz",
+                logits=probe.decision_logits(Xte), y_true=yte, groups=gte,
+                classes=probe.classes_,
+                val_logits=probe.decision_logits(Xva), val_y=yva)
+            rec = {"run_id": run_id,
                    "rq": "rq2", "model": "dino_probe", "variant": args.variant,
                    "source": src, "target": tgt, "seed": seed, "k_shot": k,
                    "arm": "source_plus_k", "n_train": int(len(Xk)),
@@ -183,7 +196,15 @@ def main() -> int:
             set_seed(seed)
             probe = DinoProbe(seed=seed).fit(Xa, ya, Xa, ya)
             m, lo, hi = score(probe, Xte, yte, gte, seed)
-            rec = {"run_id": f"rq2_upper_{tgt}_{args.variant}_s{seed}",
+            run_id = f"rq2_upper_{tgt}_{args.variant}_s{seed}"
+            # The ceiling is the WITHIN-country comparison RQ3 needs: the same
+            # target test set, scored by a model that never crossed a border.
+            np.savez_compressed(
+                logits_dir / f"{run_id}.npz",
+                logits=probe.decision_logits(Xte), y_true=yte, groups=gte,
+                classes=probe.classes_,
+                val_logits=probe.decision_logits(Xa), val_y=ya)
+            rec = {"run_id": run_id,
                    "rq": "rq2", "model": "dino_probe", "variant": args.variant,
                    "source": tgt, "target": tgt, "seed": seed, "k_shot": -1,
                    "arm": "target_upper_bound", "n_train": int(len(Xa)),

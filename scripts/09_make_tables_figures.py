@@ -49,6 +49,25 @@ def to_markdown(csv: Path, out: Path) -> None:
                    + "\n".join([head, rule, *body]) + "\n")
 
 
+def _matched_modes(g: pd.DataFrame, metric: str):
+    """One row per (seed, fold) that every one of the three modes scored.
+
+    Returns None when any mode is missing, so the caller reports nothing
+    rather than a difference computed across unequal coverage.
+    """
+    modes = ("grouped", "leaky", "leaky_originals")
+    frames = []
+    for m in modes:
+        sub = g[g["mode"] == m][["seed", "fold", metric]]
+        if sub.empty:
+            return None
+        frames.append(sub.rename(columns={metric: m}))
+    out = frames[0]
+    for f in frames[1:]:
+        out = out.merge(f, on=["seed", "fold"], how="inner")
+    return out if len(out) else None
+
+
 def table_rq1(root: Path, tables: Path):
     """Rebuild rq1.csv from runs.jsonl, for EVERY model.
 
@@ -62,7 +81,8 @@ def table_rq1(root: Path, tables: Path):
     # A timing run is either `--limit` (a subset) or `--smoke` (one epoch).
     # Either way its score is meaningless and must not reach a table.
     raw = [r for r in read_jsonl(root / "results" / "runs.jsonl")
-           if r.get("rq") == "rq1" and r.get("mode") in ("grouped", "leaky")
+           if r.get("rq") == "rq1"
+           and r.get("mode") in ("grouped", "leaky", "leaky_originals")
            and not r.get("limit") and not r.get("smoke")]
     runs = dedupe_runs(raw)
     if len(raw) != len(runs):
@@ -79,13 +99,31 @@ def table_rq1(root: Path, tables: Path):
                "grouped_valid": bool(g.get("grouped_valid",
                                            pd.Series([True])).iloc[0])}
         for metric in ("accuracy", "balanced_accuracy", "macro_f1"):
-            for mode in ("grouped", "leaky"):
+            for mode in ("grouped", "leaky", "leaky_originals"):
                 a = aggregate_runs(g[g["mode"] == mode].to_dict("records"), metric)
                 row[f"{mode}_{metric}_mean"] = a["mean"]
                 row[f"{mode}_{metric}_std"] = a["std"]
                 row[f"{mode}_n_runs"] = a["n"]
             row[f"delta_{metric}"] = (row[f"leaky_{metric}_mean"]
                                       - row[f"grouped_{metric}_mean"])
+            # The same gap, split by cause: patient_leak is different
+            # photographs of one patient on both sides, copy_leak is augmented
+            # copies of ONE photograph on both sides.
+            #
+            # Computed over folds present in ALL THREE modes, never over the
+            # three column means. Those means can cover different seed sets --
+            # five seeds of `leaky` against one of `leaky_originals`, say --
+            # and subtracting them then reports a difference that is really
+            # just a difference in coverage. On DermaCon, which has no
+            # augmented copies at all, that produced a copy_leak of 0.006
+            # where the only correct answer is 0.
+            m3 = _matched_modes(g, metric)
+            row[f"patient_leak_{metric}"] = (
+                None if m3 is None else float((m3["leaky_originals"] - m3["grouped"]).mean()))
+            row[f"copy_leak_{metric}"] = (
+                None if m3 is None else float((m3["leaky"] - m3["leaky_originals"]).mean()))
+            if metric == "balanced_accuracy":
+                row["n_leak_split_folds"] = 0 if m3 is None else len(m3)
         # Pair folds by (seed, fold): the same partition under both protocols.
         key = ["seed", "fold"]
         a = g[g["mode"] == "leaky"].sort_values(key)

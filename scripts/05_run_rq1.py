@@ -80,10 +80,10 @@ def main() -> int:
         grouped_valid = (sub.group_id.nunique() / max(len(sub), 1)) <= GROUPED_INVALID_RATIO
         print(f"\n=== {ds} === {len(emb)} embeddings | grouped_valid={grouped_valid}")
 
-        for mode in ("grouped", "leaky"):
+        for mode in ("grouped", "leaky", "leaky_originals"):
             for seed in seeds:
                 for fold in range(n_folds):
-                    prefix = "leaky_" if mode == "leaky" else ""
+                    prefix = "leaky_" if mode.startswith("leaky") else ""
                     f = splits_dir / f"{prefix}{ds}_{mode}_seed{seed}_fold{fold}.csv"
                     if not f.exists():
                         skipped.append(f"missing split {f.name}")
@@ -136,7 +136,7 @@ def main() -> int:
         row = {"dataset": ds, "model": "dino_probe", "variant": args.variant,
                "grouped_valid": valid}
         for metric in ("accuracy", "balanced_accuracy", "macro_f1"):
-            for mode in ("grouped", "leaky"):
+            for mode in ("grouped", "leaky", "leaky_originals"):
                 a = aggregate_runs(g[g["mode"] == mode].to_dict("records"), metric)
                 row[f"{mode}_{metric}_mean"] = a["mean"]
                 row[f"{mode}_{metric}_std"] = a["std"]
