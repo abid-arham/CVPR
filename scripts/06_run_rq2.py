@@ -14,12 +14,12 @@ What the numbers mean:
 * **k > 0** adds k target images per class to the source training set and
   refits. For a linear probe that is the honest analogue of fine-tuning: no
   schedule, no early stopping, nothing that could quietly use the test set.
-* **The upper bound** fits on the whole target adaptation pool. It says what
-  the target data alone can do, so a recovery curve has a ceiling to approach.
+* **The upper bound** fits on the target adaptation pool, less one fifth of its
+  patients held out to choose C and fit RQ3's temperature. It says what the
+  target data alone can do, so a recovery curve has a ceiling to approach.
 
-**The k images are sampled by GROUP, not by image.** Five photographs of one
-patient are not five examples of a disease, and taking them would make small
-k look better than it is.
+**The k images are originals, spread over patients.** Five photographs of one
+patient are not five examples of a disease.
 
 Writes results/tables/rq2.csv.
 """
@@ -32,6 +32,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.model_selection import StratifiedGroupKFold
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -46,28 +47,33 @@ CROSS_RE = re.compile(r"^cross_(?P<src>\w+?)_to_(?P<tgt>\w+?)_seed(?P<seed>\d+)\
 
 
 def sample_k_by_group(frame: pd.DataFrame, k: int, seed: int) -> pd.DataFrame:
-    """Up to k images per class, taken whole-group at a time.
+    """Up to k ORIGINAL images per class, from as many patients as possible.
 
-    Groups are shuffled once, then consumed per class until the quota is met.
-    A class with fewer than k images contributes all of them; the caller logs
-    the shortfall.
+    One image per patient first, and a second from the same patient only once
+    every patient has given one. Augmented copies are never drawn: SkinDisNet's
+    pool is 87 percent copies, and taking patients whole made "20 images per
+    class" mean copies of one or two people.
+
+    Samples are nested, so the k=5 set is inside the k=10 set for one seed. A
+    class with fewer than k originals gives all of them; the caller logs it.
     """
+    orig = frame[frame["is_augmented_copy"] != "True"]
     rng = np.random.default_rng(seed)
     picked = []
-    for cls, sub in frame.groupby(LABEL_COL):
-        groups = sub["group_id"].unique()
-        rng.shuffle(groups)
-        taken, n = [], 0
-        for g in groups:
-            if n >= k:
-                break
-            rows = sub[sub["group_id"] == g]
-            taken.append(rows)
-            n += len(rows)
-        if taken:
-            picked.append(pd.concat(taken).head(k))
-    return (pd.concat(picked, ignore_index=True) if picked
-            else frame.iloc[:0])
+    for _, sub in orig.groupby(LABEL_COL):
+        sub = sub.iloc[rng.permutation(len(sub))]
+        turn = sub.groupby("group_id").cumcount().to_numpy()
+        picked.append(sub.iloc[np.argsort(turn, kind="stable")].head(k))
+    return pd.concat(picked, ignore_index=True) if picked else orig
+
+
+def hold_out_groups(frame: pd.DataFrame, seed: int):
+    """Split a pool into (fit, validation) with no patient on both sides."""
+    cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
+    fit, val = next(cv.split(frame, frame[LABEL_COL], frame["group_id"]))
+    val = frame.iloc[val]
+    # A copy is not a new observation, so it cannot serve as evidence.
+    return frame.iloc[fit], val[val["is_augmented_copy"] != "True"]
 
 
 def xy(frame, emb, emb_ids):
@@ -165,16 +171,22 @@ def main() -> int:
             probe = DinoProbe(seed=seed).fit(Xk, yk, Xva, yva)
             m, lo, hi = score(probe, Xte, yte, gte, seed)
             run_id = f"rq2_{src}_to_{tgt}_{args.variant}_s{seed}_k{k}"
-            # The same schema 05 writes. 07 globs results/logits and reads its
-            # provenance out of runs.jsonl, so saving here is the whole of what
-            # cross-country calibration needs: the temperature is fitted on
-            # SOURCE validation logits and applied to TARGET test logits, which
-            # is exactly the shift question, and no model is refitted.
+            # RQ3 reads these. The zero-shot model also scores each k-shot
+            # sample, so a temperature can be fitted on target images. Only
+            # the zero-shot model may do that: the k > 0 models trained on
+            # them, and in-sample confidence says nothing about calibration.
+            extra = {}
+            if k == 0:
+                for j in (j for j in ks if j > 0):
+                    Xj, yj, _ = xy(sample_k_by_group(parts["adapt"], j, seed),
+                                   emb, emb_ids)
+                    extra[f"kshot{j}_logits"] = probe.decision_logits(Xj)
+                    extra[f"kshot{j}_y"] = yj
             np.savez_compressed(
                 logits_dir / f"{run_id}.npz",
                 logits=probe.decision_logits(Xte), y_true=yte, groups=gte,
                 classes=probe.classes_,
-                val_logits=probe.decision_logits(Xva), val_y=yva)
+                val_logits=probe.decision_logits(Xva), val_y=yva, **extra)
             rec = {"run_id": run_id,
                    "rq": "rq2", "model": "dino_probe", "variant": args.variant,
                    "source": src, "target": tgt, "seed": seed, "k_shot": k,
@@ -191,10 +203,12 @@ def main() -> int:
                   f"[{lo:.3f},{hi:.3f}]  n_train={len(Xk)}{short}")
 
         # The ceiling: target data alone, no source at all.
-        Xa, ya, _ = xy(parts["adapt"], emb, emb_ids)
-        if len(np.unique(ya)) >= 2:
+        fit_part, val_part = hold_out_groups(parts["adapt"], seed)
+        Xa, ya, _ = xy(fit_part, emb, emb_ids)
+        Xav, yav, _ = xy(val_part, emb, emb_ids)
+        if len(np.unique(ya)) >= 2 and len(Xav):
             set_seed(seed)
-            probe = DinoProbe(seed=seed).fit(Xa, ya, Xa, ya)
+            probe = DinoProbe(seed=seed).fit(Xa, ya, Xav, yav)
             m, lo, hi = score(probe, Xte, yte, gte, seed)
             run_id = f"rq2_upper_{tgt}_{args.variant}_s{seed}"
             # The ceiling is the WITHIN-country comparison RQ3 needs: the same
@@ -203,7 +217,7 @@ def main() -> int:
                 logits_dir / f"{run_id}.npz",
                 logits=probe.decision_logits(Xte), y_true=yte, groups=gte,
                 classes=probe.classes_,
-                val_logits=probe.decision_logits(Xa), val_y=ya)
+                val_logits=probe.decision_logits(Xav), val_y=yav)
             rec = {"run_id": run_id,
                    "rq": "rq2", "model": "dino_probe", "variant": args.variant,
                    "source": tgt, "target": tgt, "seed": seed, "k_shot": -1,

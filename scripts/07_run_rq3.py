@@ -7,11 +7,13 @@ Reads `results/logits/*.npz` and nothing else. No model is loaded and nothing
 is retrained, which is the point: every CNN run saved its validation and test
 logits, so this phase costs seconds and reproduces from a fresh clone.
 
-Each run is scored three ways:
+Each run is scored these ways:
 
 * **uncalibrated** - the raw logits.
 * **temperature on validation** - a single T fitted on that run's own
   validation logits, then applied to its test logits. Never fitted on test.
+* **temperature on k target images** - zero-shot transfer runs only. T is
+  fitted on the k-shot sample from the adaptation pool, never on test.
 * **selective referral** - abstain below a confidence threshold, and report
   the error among the cases kept, at 100, 90 and 80 percent coverage.
 
@@ -23,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -44,8 +47,32 @@ def run_meta(runs: list[dict]) -> dict[str, dict]:
     """run_id -> the provenance line it wrote, so filenames are never parsed."""
     keep = ("rq", "model", "dataset", "mode", "variant", "seed", "fold",
             "source", "target", "k_shot")
-    return {r["run_id"]: {k: r.get(k) for k in keep}
-            for r in runs if r.get("run_id")}
+    out = {}
+    for r in runs:
+        if not r.get("run_id"):
+            continue
+        m = {k: r.get(k) for k in keep}
+        m["scope"] = "in_domain"
+        if m["rq"] == "rq2":
+            # An RQ2 row has no dataset or mode of its own. Left empty, both
+            # directions, every k and the ceiling average into one table row.
+            m["dataset"], m["mode"] = m["target"], r.get("arm")
+            if m["source"] != m["target"]:
+                m["scope"] = "cross_site"
+        out[r["run_id"]] = m
+    return out
+
+
+def temperature_sets(z: dict) -> list[tuple[str, np.ndarray, np.ndarray]]:
+    """(name, logits, labels) for each set a temperature may be fitted on.
+
+    `validation` is the model's own held-out split, so the source's for a
+    transfer run. `kshot<k>` is k target images per class. Never test data.
+    """
+    sets = [("validation", z["val_logits"], z["val_y"])]
+    ks = sorted(int(key[5:-2]) for key in z if re.fullmatch(r"kshot\d+_y", key))
+    return sets + [(f"kshot{k}", z[f"kshot{k}_logits"], z[f"kshot{k}_y"])
+                   for k in ks]
 
 
 def main() -> int:
@@ -79,29 +106,30 @@ def main() -> int:
             skipped.append(f"{f.name}: missing {sorted(need - set(z))}")
             continue
         test_logits, test_y = z["logits"], z["y_true"]
-        val_logits, val_y = z["val_logits"], z["val_y"]
         if len(test_y) == 0 or len(np.unique(test_y)) < 2:
             skipped.append(f"{f.name}: fewer than two classes in test")
             continue
 
-        T = fit_temperature(val_logits, val_y)
-        row = {"run_id": f.stem, **meta.get(f.stem, {}),
-               "n_test": int(len(test_y)),
-               "n_classes": int(test_logits.shape[1])}
-        for tag, temp in (("raw", 1.0), ("tscaled", T)):
-            r = calibration_report(test_logits, test_y, n_bins=n_bins, T=temp)
-            for k, v in r.items():
-                row[f"{tag}_{k}" if k != "temperature" else "temperature"] = v
-        from skinxpop.eval.calibration import softmax
-        for tag, temp in (("raw", 1.0), ("tscaled", T)):
-            s = selective_report(softmax(apply_temperature(test_logits, temp)),
-                                 test_y)
-            for k, v in s.items():
-                row[f"{tag}_{k}"] = v
-        rows.append(row)
-        print(f"  {f.stem:52s} T={T:5.2f}  ece {row['raw_ece']:.4f} -> "
-              f"{row['tscaled_ece']:.4f}  aurc {row['raw_aurc']:.4f}  "
-              f"acc@80 {row['raw_acc@80']:.4f}")
+        for t_source, fit_logits, fit_y in temperature_sets(z):
+            T = fit_temperature(fit_logits, fit_y)
+            row = {"run_id": f.stem, **meta.get(f.stem, {}),
+                   "temperature_source": t_source,
+                   "n_test": int(len(test_y)),
+                   "n_classes": int(test_logits.shape[1])}
+            for tag, temp in (("raw", 1.0), ("tscaled", T)):
+                r = calibration_report(test_logits, test_y, n_bins=n_bins, T=temp)
+                for k, v in r.items():
+                    row[f"{tag}_{k}" if k != "temperature" else "temperature"] = v
+            from skinxpop.eval.calibration import softmax
+            for tag, temp in (("raw", 1.0), ("tscaled", T)):
+                s = selective_report(softmax(apply_temperature(test_logits, temp)),
+                                     test_y)
+                for k, v in s.items():
+                    row[f"{tag}_{k}"] = v
+            rows.append(row)
+            print(f"  {f.stem:52s} {t_source:10s} T={T:5.2f}  ece {row['raw_ece']:.4f} -> "
+                  f"{row['tscaled_ece']:.4f}  aurc {row['raw_aurc']:.4f}  "
+                  f"acc@80 {row['raw_acc@80']:.4f}")
 
     if not rows:
         print("\nNo run was scorable.")
@@ -114,7 +142,8 @@ def main() -> int:
     tables.mkdir(parents=True, exist_ok=True)
     df.to_csv(tables / "rq3_per_run.csv", index=False)
 
-    keys = [k for k in ("model", "dataset", "mode", "variant") if k in df]
+    keys = [k for k in ("scope", "model", "source", "dataset", "mode", "k_shot",
+                        "temperature_source", "variant") if k in df]
     agg = (df.groupby(keys, dropna=False)
            .agg(n_runs=("run_id", "count"),
                 temperature=("temperature", "mean"),

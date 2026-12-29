@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import os
 import subprocess
 from pathlib import Path
@@ -185,8 +186,8 @@ def load_logits(path) -> dict:
             raise ValueError(f"{path}: labels absent from classes: {missing}")
         return np.array([pos[str(v)] for v in y], dtype=np.int64)
 
-    for key in ("y_true", "val_y"):
-        if key in out:
+    for key in list(out):
+        if key in ("y_true", "val_y") or re.fullmatch(r"kshot\d+_y", key):
             out[key] = as_index(out[key])
     out["classes"] = np.array(classes)
     for key in ("groups", "image_ids", "val_groups"):

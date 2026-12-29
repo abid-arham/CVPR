@@ -15,6 +15,7 @@ has not.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -234,37 +235,57 @@ def fig_confound(tables: Path, figs: Path):
     note(True, "confound_probe.png")
 
 
-def _pick_logits(logits_dir: Path, limit: int = 6):
-    return sorted(logits_dir.glob("*.npz"))[:limit]
+def _rq3_sets(logits_dir: Path) -> dict[str, list[Path]]:
+    """Label -> logits files, pooled over seeds.
+
+    The RQ3 comparison is one target test set scored by a model from the same
+    site and by a zero-shot model from the other. Without RQ2 logits, fall
+    back to the grouped in-domain runs.
+    """
+    sets = {}
+    for f in sorted(logits_dir.glob("rq2_*.npz")):
+        if m := re.fullmatch(r"rq2_upper_(\w+?)_h0_s\d+", f.stem):
+            sets.setdefault(f"{m[1]}, same site", []).append(f)
+        elif m := re.fullmatch(r"rq2_(\w+?)_to_(\w+?)_h0_s\d+_k0", f.stem):
+            sets.setdefault(f"{m[2]}, from {m[1]}", []).append(f)
+    if not sets:
+        for f in sorted(logits_dir.glob("rq1_*_grouped_h0_*.npz")):
+            sets.setdefault(f.stem.split("_")[1] + ", grouped", []).append(f)
+    return dict(sorted(sets.items()))
+
+
+def _pooled(files: list[Path], use_T: bool):
+    from skinxpop.eval.calibration import apply_temperature, fit_temperature, softmax
+    ps, ys = [], []
+    for f in files:
+        z = load_logits(f)
+        T = fit_temperature(z["val_logits"], z["val_y"]) if use_T else 1.0
+        ps.append(softmax(apply_temperature(z["logits"], T)))
+        ys.append(z["y_true"])
+    return np.concatenate(ps), np.concatenate(ys)
 
 
 def fig_reliability(root: Path, figs: Path):
     import matplotlib.pyplot as plt
-    from skinxpop.eval.calibration import (
-        apply_temperature, fit_temperature, reliability, softmax,
-    )
-    files = _pick_logits(root / "results" / "logits")
-    if not files:
+    from skinxpop.eval.calibration import reliability
+    sets = _rq3_sets(root / "results" / "logits")
+    if not sets:
         return note(False, "reliability.png", "no logits")
     fig, axes = plt.subplots(1, 2, figsize=(9.5, 4.3), sharey=True)
     for ax, (tag, use_T) in zip(axes, (("before", False), ("after", True))):
         ax.plot([0, 1], [0, 1], ls="--", lw=1, color="#5a6472")
-        for f in files:
-            z = load_logits(f)
-            if "val_logits" not in z:
-                continue
-            T = fit_temperature(z["val_logits"], z["val_y"]) if use_T else 1.0
-            p = softmax(apply_temperature(z["logits"], T))
-            r = reliability(p, z["y_true"], n_bins=15)
+        for label, files in sets.items():
+            r = reliability(*_pooled(files, use_T), n_bins=15)
             m = r["bin_count"] > 0
-            ax.plot(r["bin_conf"][m], r["bin_acc"][m], marker=".", lw=1,
-                    alpha=0.75)
+            ax.plot(r["bin_conf"][m], r["bin_acc"][m], marker=".", lw=1.2,
+                    label=label)
         ax.set_title(f"{tag} temperature scaling")
         ax.set_xlabel("stated confidence")
         ax.set_xlim(0, 1)
         ax.set_ylim(0, 1)
         ax.spines[["top", "right"]].set_visible(False)
     axes[0].set_ylabel("observed accuracy")
+    axes[0].legend(frameon=False, fontsize=7)
     fig.suptitle("RQ3: reliability diagrams")
     fig.tight_layout()
     fig.savefig(figs / "reliability.png", dpi=150)
@@ -274,18 +295,16 @@ def fig_reliability(root: Path, figs: Path):
 
 def fig_risk_coverage(root: Path, figs: Path):
     import matplotlib.pyplot as plt
-    from skinxpop.eval.calibration import softmax
     from skinxpop.eval.selective import aurc, risk_coverage
-    files = _pick_logits(root / "results" / "logits")
-    if not files:
+    sets = _rq3_sets(root / "results" / "logits")
+    if not sets:
         return note(False, "risk_coverage.png", "no logits")
     fig, ax = plt.subplots(figsize=(7, 4.4))
-    for f in files:
-        z = load_logits(f)
-        p = softmax(z["logits"])
-        rc = risk_coverage(p, z["y_true"])
+    for label, files in sets.items():
+        p, y = _pooled(files, use_T=False)
+        rc = risk_coverage(p, y)
         ax.plot(rc["coverage"], rc["risk"], lw=1.2,
-                label=f"{f.stem[:34]}  AURC {aurc(p, z['y_true']):.3f}")
+                label=f"{label}  AURC {aurc(p, y):.3f}")
     ax.set_xlabel("coverage (share of cases the model keeps)")
     ax.set_ylabel("error among accepted cases")
     ax.set_title("RQ3: risk against coverage")
