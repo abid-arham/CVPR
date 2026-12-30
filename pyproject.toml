@@ -28,3 +28,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Each run writes ~290 MB of dummy checkpoints. Pytest keeps three runs by
+# default, and repeated runs filled a 3.4 GB /tmp.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1

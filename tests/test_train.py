@@ -294,7 +294,9 @@ def test_strong_augmentation_is_stronger_but_still_deterministic_at_eval(corpus)
     cache, meta, _ = corpus
     im = Image.open(cache / meta.path.iloc[0]).convert("RGB")
     mild, strong = train_transform(IMG, "mild"), train_transform(IMG, "strong")
-    spread = lambda t: float(np.std([t(im).std().item() for _ in range(12)]))
+    # 12 unseeded draws were too few: mild won by chance about 1 time in 7.
+    torch.manual_seed(0)
+    spread = lambda t: float(np.std([t(im).std().item() for _ in range(200)]))
     assert spread(strong) > spread(mild), "strong augmentation varies no more"
     ev = eval_transform(IMG)
     assert torch.allclose(ev(im), ev(im))
