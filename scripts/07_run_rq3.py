@@ -39,7 +39,7 @@ from skinxpop.eval.calibration import (  # noqa: E402
 )
 from skinxpop.eval.selective import selective_report  # noqa: E402
 from skinxpop.utils.io import (  # noqa: E402
-    load_config, load_logits, read_jsonl, repo_root,
+    dedupe_runs, load_config, load_logits, read_jsonl, repo_root,
 )
 
 
@@ -61,6 +61,16 @@ def run_meta(runs: list[dict]) -> dict[str, dict]:
                 m["scope"] = "cross_site"
         out[r["run_id"]] = m
     return out
+
+
+def timing_runs(runs: list[dict]) -> set[str]:
+    """Run ids whose LATEST row is a timing run, so whose logits file is one.
+
+    An early `--limit` test shares its run_id with the real fold. The real run
+    overwrote the logits, so an older row must not disqualify them.
+    """
+    return {r["run_id"] for r in dedupe_runs(runs)
+            if r.get("run_id") and (r.get("limit") or r.get("smoke"))}
 
 
 def temperature_sets(z: dict) -> list[tuple[str, np.ndarray, np.ndarray]]:
@@ -93,8 +103,7 @@ def main() -> int:
 
     all_runs = read_jsonl(root / "results" / "runs.jsonl")
     meta = run_meta(all_runs)
-    smoke = {r["run_id"] for r in all_runs
-             if (r.get("limit") or r.get("smoke")) and r.get("run_id")}
+    smoke = timing_runs(all_runs)
     rows, skipped = [], []
     for f in files:
         if f.stem in smoke:

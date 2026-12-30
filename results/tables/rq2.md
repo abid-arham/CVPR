@@ -2,13 +2,13 @@
 
 | source | target | arm | k_shot | model | variant | n_seeds | n_test_groups | accuracy_mean | accuracy_std | balanced_accuracy_mean | balanced_accuracy_std | macro_f1_mean | macro_f1_std | ci_low_mean | ci_high_mean |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| dermacon | dermacon | target_upper_bound | -1 | dino_probe | h0 | 5 | 343 | 0.6611 | 0.0101 | 0.6275 | 0.0105 | 0.6259 | 0.0121 | 0.5827 | 0.6732 |
-| dermacon | skindisnet | source_plus_k | 0 | dino_probe | h0 | 5 | 191 | 0.4152 | 0.0308 | 0.4441 | 0.0309 | 0.3913 | 0.0436 | 0.3812 | 0.5026 |
-| dermacon | skindisnet | source_plus_k | 5 | dino_probe | h0 | 5 | 191 | 0.4316 | 0.0157 | 0.4539 | 0.0103 | 0.4168 | 0.0357 | 0.3887 | 0.5131 |
-| dermacon | skindisnet | source_plus_k | 10 | dino_probe | h0 | 5 | 191 | 0.4488 | 0.0073 | 0.4717 | 0.0115 | 0.4444 | 0.0171 | 0.404 | 0.5326 |
-| dermacon | skindisnet | source_plus_k | 20 | dino_probe | h0 | 5 | 191 | 0.457 | 0.0185 | 0.4811 | 0.02 | 0.4569 | 0.0071 | 0.4127 | 0.5422 |
-| skindisnet | dermacon | source_plus_k | 0 | dino_probe | h0 | 5 | 343 | 0.4335 | 0.038 | 0.4206 | 0.0277 | 0.3987 | 0.0272 | 0.3773 | 0.4667 |
-| skindisnet | dermacon | source_plus_k | 5 | dino_probe | h0 | 5 | 343 | 0.4611 | 0.0157 | 0.4448 | 0.0135 | 0.4323 | 0.0241 | 0.401 | 0.4903 |
-| skindisnet | dermacon | source_plus_k | 10 | dino_probe | h0 | 5 | 343 | 0.4765 | 0.0138 | 0.4568 | 0.0158 | 0.4499 | 0.0249 | 0.4123 | 0.5039 |
-| skindisnet | dermacon | source_plus_k | 20 | dino_probe | h0 | 5 | 343 | 0.4947 | 0.0243 | 0.4712 | 0.0243 | 0.4647 | 0.0386 | 0.4264 | 0.5175 |
-| skindisnet | skindisnet | target_upper_bound | -1 | dino_probe | h0 | 5 | 191 | 0.5592 | 0.0095 | 0.5791 | 0.0107 | 0.5701 | 0.0103 | 0.5155 | 0.6376 |
+| dermacon | dermacon | target_upper_bound | -1 | dino_probe | h0 | 5 | 343 | 0.6669 | 0.0204 | 0.63 | 0.019 | 0.6289 | 0.0207 | 0.5843 | 0.6748 |
+| dermacon | skindisnet | source_plus_k | 0 | dino_probe | h0 | 5 | 191 | 0.4033 | 0.0326 | 0.4399 | 0.0329 | 0.3936 | 0.05 | 0.3777 | 0.4994 |
+| dermacon | skindisnet | source_plus_k | 5 | dino_probe | h0 | 5 | 191 | 0.413 | 0.0217 | 0.4534 | 0.0315 | 0.3999 | 0.0323 | 0.3883 | 0.5134 |
+| dermacon | skindisnet | source_plus_k | 10 | dino_probe | h0 | 5 | 191 | 0.4358 | 0.0325 | 0.4737 | 0.0435 | 0.4292 | 0.0407 | 0.4077 | 0.5343 |
+| dermacon | skindisnet | source_plus_k | 20 | dino_probe | h0 | 5 | 191 | 0.4644 | 0.0208 | 0.499 | 0.0321 | 0.4628 | 0.0277 | 0.4326 | 0.5622 |
+| skindisnet | dermacon | source_plus_k | 0 | dino_probe | h0 | 5 | 343 | 0.465 | 0.0413 | 0.4355 | 0.0257 | 0.4106 | 0.0276 | 0.3945 | 0.4773 |
+| skindisnet | dermacon | source_plus_k | 5 | dino_probe | h0 | 5 | 343 | 0.4801 | 0.0347 | 0.4482 | 0.021 | 0.4308 | 0.0194 | 0.406 | 0.491 |
+| skindisnet | dermacon | source_plus_k | 10 | dino_probe | h0 | 5 | 343 | 0.4906 | 0.0346 | 0.4568 | 0.025 | 0.4431 | 0.0247 | 0.4143 | 0.4998 |
+| skindisnet | dermacon | source_plus_k | 20 | dino_probe | h0 | 5 | 343 | 0.5199 | 0.0287 | 0.4818 | 0.0192 | 0.4684 | 0.0233 | 0.4394 | 0.5241 |
+| skindisnet | skindisnet | target_upper_bound | -1 | dino_probe | h0 | 5 | 191 | 0.5309 | 0.0313 | 0.5622 | 0.0298 | 0.5383 | 0.0307 | 0.497 | 0.6216 |

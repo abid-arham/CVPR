@@ -23,7 +23,7 @@
 #   ResearchImage (197)   - a folder name, not a diagnosis; those images are unlabelled
 #   Eczemated Tinea (1)   - a co-infection naming two diseases
 status: approved
-approved_by: user (vrosliyokova@gmail.com)
+approved_by: user
 approved_on: '2026-12-06'
 primary_classes:
 - contact_dermatitis

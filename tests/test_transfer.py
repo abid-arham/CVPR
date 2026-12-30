@@ -72,3 +72,9 @@ def test_k_shot_temperature_uses_target_images_and_never_the_test_set(tmp_path):
     sets = rq3.temperature_sets(load_logits(f))
     assert [s[0] for s in sets] == ["validation", "kshot5", "kshot10"]
     assert sets[2][1][0, 0] == 10 and sets[2][2].tolist() == [1, 0]
+
+
+def test_a_real_run_is_not_dropped_for_an_older_timing_run_of_the_same_name():
+    assert rq3.timing_runs([
+        {"run_id": "real", "limit": 24}, {"run_id": "real", "limit": None},
+        {"run_id": "t", "limit": 16}, {"run_id": "s", "smoke": True}]) == {"t", "s"}
