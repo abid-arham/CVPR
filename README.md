@@ -12,9 +12,13 @@ Project rules, phase plan and the data contract are in [CLAUDE.md](CLAUDE.md).
 
 ## Status
 
-Phase 0 (dataset audit and data gate) — **tooling complete, waiting on downloads.**
-All three access routes are resolved and verified; no images are on disk yet, so
-no measured numbers exist anywhere in this repo. See [data/README.md](data/README.md).
+RQ1, RQ2 and RQ3 are measured. Read [reports/final_report.md](reports/final_report.md).
+
+Rebuild its tables and figures from the saved predictions, with no data or GPU:
+
+```bash
+python scripts/07_run_rq3.py && python scripts/09_make_tables_figures.py
+```
 
 ## Setup
 
@@ -89,7 +93,8 @@ python -m skinxpop.data.gate                              # -> reports/gate_repo
 The gate needs `group_id`, which Phase 1 fills. Run it earlier and it reports its
 counts as an upper bound and records no verdict, rather than guessing.
 
-Later phases (dedupe, splits, embeddings, RQ1–RQ3) are not implemented yet.
+`notebooks/kaggle.ipynb` runs everything after that (splits, embeddings, RQ1–RQ3)
+in one Kaggle session.
 
 ## Tests
 
@@ -99,4 +104,4 @@ pytest
 
 ## Layout
 
-See CLAUDE.md §3. `data/`, `cache/`, `checkpoints/` and saved logits are gitignored.
+See CLAUDE.md §3. `data/`, `cache/`, and `checkpoints/` are gitignored; `results/logits/` is committed.
