@@ -1,0 +1,112 @@
+# Raw body-site label -> shared body region.   APPROVED.
+#
+# status: approved   - by the user on 2026-12-30 (CLAUDE.md §1.4), including the
+# four labels marked REVIEW below.
+#
+# Rule: a region is only as fine as BOTH datasets allow. SkinDisNet writes "Arm"
+# and "Leg" without saying which part, so upper arm, elbow and forearm are one
+# region, and so are thigh, knee and lower leg.
+#
+# Every label is listed in full. Nothing is matched by pattern: a first draft
+# that did filed "Forearm" under the head, because it contains "ear".
+#
+# An image with several sites counts equally for each. A label that names two
+# regions, such as "Foot & Leg", is listed under both.
+status: approved
+approved_by: user
+approved_on: '2026-12-30'
+regions:
+  scalp:
+    dermacon: [Head Scalp]
+    skindisnet: []                      # see "Head" under head_face
+  head_face:
+    dermacon:
+    - Head Cheeks
+    - Head Forehead
+    - Head Nose
+    - Head Temples
+    - Head Chin
+    - Head Lips
+    - Head Ears
+    - Head Eye
+    - Mucous Membranes Oral Cavity
+    - Tongue
+    skindisnet:
+    - Face
+    - Ear
+    - Head                              # REVIEW: 17 images, may mean scalp
+    - Lip
+    - Head & Forehead
+    - Forehead
+    - Cheek
+    - Chin
+    - Lip Side & Chin
+  neck:
+    dermacon: [Neck]
+    skindisnet: [Neck]
+  trunk:
+    dermacon:
+    - Trunk Abdomen
+    - Trunk Abdomen anterior
+    - Trunk Abdomen posterior
+    - Trunk Abdomen Navel (Umbilicus)
+    - Navel (Umbilicus)
+    - Trunk Chest (Thorax)
+    - Breasts (Mammary Region)
+    - Back
+    - LowerBack (Lumbus)
+    - Trunk Back (Dorsum)
+    skindisnet: [Belly, Lower Abdomen, Chest, Back, Underarm & Back]
+  axilla:
+    dermacon: [Armpits (Axillary Region)]
+    skindisnet: [Underarm, Underarm & Back]
+  groin_genital:                        # no Bangladesh images
+    dermacon:
+    - Groin (Inguinal Region)
+    - Genital Area (Pubic Region)
+    - Perianal Area                     # REVIEW: 7 images, or buttock
+    skindisnet: []
+  buttock:                              # no Bangladesh images
+    dermacon: [Trunk Buttocks (Gluteal Region)]
+    skindisnet: []
+  arm:
+    dermacon:
+    - Upper Extremities Shoulders
+    - Upper Extremities Upper Arms (Brachium)
+    - Upper Extremities Elbows
+    - Upper Extremities Forearms (Antebrachium)
+    skindisnet: [Shoulder, Arm, Elbow, Forearm, Arm & Forearm, Hand & Forearm]
+  hand:
+    dermacon:
+    - Upper Extremities Wrists (Carpus) # REVIEW: 40 images, or arm
+    - Upper Extremities Hands (Manus)
+    - Upper Extremities Hands (Manus) Fingers (Digits)
+    - Palms
+    - Nails Fingernails
+    skindisnet:
+    - Hand
+    - Finger
+    - Palm
+    - Hand & Finger
+    - Palm & Finger
+    - Finger and Nail
+    - Hand & Forearm
+  leg:
+    dermacon:
+    - Lower Extremities Hips (Coxal Region)
+    - Lower Extremities Thighs (Femoral Region)
+    - Lower Extremities Knees (Patellar Region)
+    - Back of the Knees (Popliteal Region)
+    - Lower Extremities Lower Legs
+    - Lower Extremities Lower Legs (Crural Region)
+    - Calves (Sural Region)
+    skindisnet: [Leg, Shin, Knee, Hip, Foot & Leg, Leg (Shin) & Foot]
+  foot:
+    dermacon:
+    - Lower Extremities Ankles (Tarsal Region)   # REVIEW: 159 images, or leg
+    - Lower Extremities Feet (Pedal Region)
+    - Lower Extremities Feet (Pedal Region) Toes (Digits)
+    - Lower Extremities Toes (Digits)
+    - Lower Extremities Soles (Plantar Region)
+    - Nails Toenails
+    skindisnet: [Foot, Toe, Heel, Sole, Toe_Nail, Foot &Toe, Foot & Leg, Leg (Shin) & Foot]

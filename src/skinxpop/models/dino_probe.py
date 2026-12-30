@@ -77,9 +77,7 @@ class DinoProbe:
             self.val_scores_[C] = float(score)
             if score > best_score:
                 best_score, self.best_C_, self.model_ = score, C, m
-        # Refit on train only: validation stays untouched evidence, and the
-        # fitted C must not be rewarded with the data that chose it.
-        self.model_ = _make(self.best_C_, self.seed).fit(X_train, y_train)
+        # The kept model saw train only: validation stays untouched evidence.
         self.classes_ = self.model_.named_steps["clf"].classes_
         return self
 
