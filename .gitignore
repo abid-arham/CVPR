@@ -15,6 +15,8 @@ results/*.pt
 *.npz
 # ...the one exception to the blanket *.npz rule above:
 !results/logits/*.npz
+!results/site_fusion/
+!results/site_fusion/*.npz
 
 # Python
 __pycache__/

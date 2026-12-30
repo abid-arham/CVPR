@@ -1,8 +1,9 @@
 # Leakage, cross-site transfer and calibration in South Asian skin-disease classification
 
-Final report on RQ1, RQ2 and RQ3. All model results come from one run (Kaggle,
-2 x T4, code commit `82389fd`, 265 runs). The confound probe comes from an earlier
-run (`a28a636`). Each result below is in a file in `results/tables/`, and the file
+Final report on RQ1, RQ2, RQ3 and the Phase 8 model proposal. The RQ1 to RQ3 model
+results come from one run (Kaggle, 2 x T4, code commit `82389fd`, 265 runs). The
+Phase 8 results come from a later run (commit `c8d51d1`, 40 splits). The confound
+probe comes from an earlier run (`a28a636`). Each result below is in a file in `results/tables/`, and the file
 is named beside it.
 
 ## Summary
@@ -18,6 +19,10 @@ is named beside it.
 3. **Confidence is less reliable across sites, and five local images per class
    correct most of it.** Calibration error falls from 0.201 to 0.073 and from
    0.172 to 0.054. Referral of unsure cases helps only a little across sites.
+4. **Body site did not repair the drop.** A pipeline that combines the image with
+   body site and averages per patient did not pass its primary test in either
+   direction. One part of it did help in every setting: averaging the predictions
+   over the photos of a patient (+0.015 to +0.050).
 
 The drop is a **cross-site** effect. We cannot say that population causes it (see
 Confounds).
@@ -59,6 +64,11 @@ Counts are measured from the downloaded files
 - **RQ3.** Expected calibration error (ECE, 15 bins), temperature scaling, and
   accuracy when the least confident cases are referred. Temperature is fitted on
   validation data or on the k target images, never on test data.
+- **Phase 8.** Body-site labels are grouped into 11 regions
+  (`configs/body_site_map.yaml`, approved by the project owner). The model counts
+  how often each disease occurs in each region, in training data only. One weight,
+  fitted on validation data of the training side, sets how much body site counts
+  against the image. Predictions are then averaged over the photos of a patient.
 - **Main metric.** Balanced accuracy. Values are mean ± standard deviation over
   runs. RQ1 uses a paired Wilcoxon test over folds. The 95% bootstrap interval of
   each run, over patients, is in `results/runs.jsonl`.
@@ -140,6 +150,103 @@ two patients. This report replaces it.
 ![Reliability](../results/figures/reliability.png)
 ![Risk and coverage](../results/figures/risk_coverage.png)
 
+## Phase 8: Does body site repair the drop?
+
+`results/tables/site_fusion.csv` (scores) and
+`results/tables/site_fusion_tests.csv` (differences). The method and the decision
+rule were committed before the run ([phase8_protocol.md](phase8_protocol.md),
+commit `c8d51d1`).
+
+**No. The proposed pipeline did not pass its primary test in either direction.**
+Averaging over the photos of a patient did help.
+
+### The previous and the proposed pipeline
+
+```mermaid
+flowchart TB
+  subgraph A[Previous]
+    direction TB
+    A1[One photo] --> A2[DINOv2 classifier] --> A3[Correct confidence<br/>source-site data] --> A4{Confident?<br/>per photo}
+    A4 -->|yes| A5[Diagnosis]
+    A4 -->|no| A6[Refer]
+  end
+  subgraph B[Proposed]
+    direction TB
+    B1[All photos of one patient] --> B2[DINOv2 classifier] --> B3[Correct confidence<br/>5 local images per class] --> B4[Combine with body site<br/>disease-by-site counts] --> B5[Average per patient] --> B6{Confident?<br/>per patient}
+    B6 -->|yes| B7[Diagnosis]
+    B6 -->|no| B8[Refer]
+  end
+```
+
+| | Previous | Proposed | What the test showed |
+| --- | --- | --- | --- |
+| Input | one photo | all photos of a patient, and body site | see the next rows |
+| Local images (5 per class) | added to training | used only to correct confidence | the previous use is a strong baseline |
+| Body site | not used | combined with the image | little or no gain after averaging |
+| Decision | per photo | per patient | averaging helps in every setting |
+
+The proposed pipeline uses clinical metadata as well as the image. Do not compare
+it with image-only results from other papers.
+
+### Primary test
+
+Balanced accuracy, 20 new splits (seeds 5 to 24). Both pipelines use the same
+five local images per class. The interval is a paired bootstrap over patients.
+
+| Direction | Previous | Proposed | Difference (97.5% interval) | Passed |
+| --- | --- | --- | --- | --- |
+| India to Bangladesh | 0.500 | 0.499 | -0.001 (-0.036 to +0.034) | no |
+| Bangladesh to India | 0.427 | 0.449 | +0.021 (-0.0004 to +0.042) | no |
+
+### Which part does the work?
+
+All arms, with five local images per class:
+
+| Direction | | Image | Body site | Image + site |
+| --- | --- | --- | --- | --- |
+| India to Bangladesh | per photo | 0.500 | 0.507 | 0.476 |
+| | per patient | **0.531** | 0.518 | 0.499 |
+| Bangladesh to India | per photo | 0.427 | 0.414 | 0.432 |
+| | per patient | 0.442 | 0.444 | **0.449** |
+
+![Phase 8](../results/figures/site_fusion.png)
+
+Differences between arms, with 95% intervals. "No local images" is the source
+model alone. "Trained at target" is a within-site model.
+
+| Direction | Setting | Averaging alone (image) | Adding site to image | Adding image to site |
+| --- | --- | --- | --- | --- |
+| India to Bangladesh | no local images | **+0.025** (0.006 to 0.044) | +0.001 (-0.020 to 0.021) | -0.033 (-0.098 to 0.028) |
+| | 5 per class | **+0.031** (0.015 to 0.047) | -0.032 (-0.066 to 0.002) | -0.019 (-0.078 to 0.034) |
+| | trained at target | **+0.050** (0.036 to 0.062) | -0.006 (-0.016 to 0.004) | **+0.110** (0.042 to 0.178) |
+| Bangladesh to India | no local images | **+0.016** (0.004 to 0.028) | **+0.013** (0.002 to 0.024) | -0.001 (-0.035 to 0.033) |
+| | 5 per class | **+0.015** (0.002 to 0.026) | +0.007 (-0.012 to 0.026) | +0.005 (-0.021 to 0.032) |
+| | trained at target | **+0.027** (0.016 to 0.039) | -0.000 (-0.010 to 0.009) | **+0.091** (0.064 to 0.119) |
+
+Bold: the interval excludes zero. The last two columns compare per-patient scores.
+These intervals are not corrected for the number of comparisons.
+
+- **Averaging over a patient's photos helps in all six settings.**
+- **Body site adds a gain in one of six settings** (+0.013).
+- **Across sites, the image does not clearly add to body site.** Metadata alone
+  reaches the score of the full pipeline. At the same site the image adds 0.09 to
+  0.11.
+- **A likely reason for the null result:** the proposed pipeline uses the local
+  images only to correct confidence, while the baseline learns from them. This
+  explanation was not tested.
+- **Calibration and referral (secondary, no interval).** With five local images
+  per class, ECE is 0.145 for the previous pipeline in both directions, and 0.102
+  and 0.105 for the proposed one. Accuracy with 80% of photos kept is 0.505
+  against 0.495 (India to Bangladesh) and 0.483 against 0.537 (Bangladesh to
+  India).
+
+### What we suggest instead (exploratory)
+
+Add five local images per class to the training data, then average over the photos
+of the patient. This needs no body site. It scores 0.531 and 0.442. The source
+model with no local images and no averaging scores 0.460 and 0.414. This choice
+was made **after** the results were seen, so it needs a test on new patients.
+
 ## Confounds
 
 `results/tables/confound_probe.csv`. A linear classifier can tell DermaCon-IN and
@@ -154,7 +261,16 @@ RQ2 and RQ3 therefore measure **cross-site** shift.
   and not run. MobileNetV3 has 2 seeds, not 5.
 - RQ1 folds from different seeds share patients, so the p-values are optimistic.
 - Samples are small. SkinDisNet has 68 tinea corporis patients.
-- A non-dermatologist made the label map.
+- A non-dermatologist made the label map and the body-site grouping. Four
+  body-site labels could go in either of two regions (ankles, wrists, perianal
+  area, and "Head" in SkinDisNet).
+- Phase 8 uses new splits of the **same patients** as the pilot that shaped it.
+  It shows that the result does not depend on a few splits. It does not show what
+  happens with new patients.
+- For the four shared classes, SkinDisNet has no photos of the groin, genitals or
+  buttocks, where many scabies cases in DermaCon-IN are. This limits what body
+  site can teach a model trained in Bangladesh.
+- Phase 8 uses the DINOv2 model only.
 - DermaCon-IN has skin-tone labels, but accuracy by skin tone is not reported
   yet. SkinDisNet has no skin-tone labels.
 - Duplicate detection used perceptual hashes only, not image features.
@@ -173,6 +289,7 @@ From a fresh clone, with no data, GPU or training:
 ```bash
 pip install -e ".[dev]"
 python scripts/07_run_rq3.py            # RQ3 from the saved predictions
+python scripts/12_run_site_fusion.py    # Phase 8 from the saved predictions
 python scripts/09_make_tables_figures.py
 ```
 

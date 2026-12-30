@@ -316,6 +316,43 @@ def fig_risk_coverage(root: Path, figs: Path):
     note(True, "risk_coverage.png")
 
 
+def fig_site_fusion(tables: Path, figs: Path):
+    """Phase 8: each arm with its interval, given 5 local images per class."""
+    import matplotlib.pyplot as plt
+    f = tables / "site_fusion.csv"
+    if not f.exists():
+        return note(False, "site_fusion.png", "no site_fusion.csv")
+    df = pd.read_csv(f)
+    names = {"image": "Image, per photo (previous)",
+             "image_patient": "Image, per patient",
+             "site_patient": "Body site only, per patient",
+             "both_patient": "Image + site, per patient (proposed)"}
+    pairs = list(df.groupby(["source", "target"], sort=False).groups)
+    fig, axes = plt.subplots(1, len(pairs), figsize=(10, 3.4), sharey=True, sharex=True)
+    for ax, (src, tgt) in zip(axes, pairs):
+        g = df[(df.source == src) & (df.target == tgt)]
+        loc = g[g.setting == "local5"].set_index("arm").loc[list(names)]
+        y = np.arange(len(loc))[::-1]
+        mid = loc.balanced_accuracy
+        ax.errorbar(mid, y, xerr=[mid - loc.ci_low, loc.ci_high - mid],
+                    fmt="o", capsize=3, color="#2f5d8a")
+        for v, h in zip(mid, y):
+            ax.text(v, h + 0.14, f"{v:.3f}", ha="center", fontsize=8.5)
+        top = g[(g.setting == "target") & (g.arm == "image")].balanced_accuracy.item()
+        ax.axvline(top, ls="--", lw=1, color="#5a6472")
+        ax.text(top, len(loc) - 0.45, "trained at target,\nper photo", ha="center",
+                va="bottom", fontsize=8, color="#5a6472")
+        ax.set_title(f"{src} -> {tgt}", pad=30)
+        ax.set_xlabel("balanced accuracy (chance 0.25)")
+        ax.set_yticks(y, list(names.values()))
+        ax.set_ylim(-0.5, len(loc) - 0.5)
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(figs / "site_fusion.png", dpi=150)
+    plt.close(fig)
+    note(True, "site_fusion.png")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=None)
@@ -343,6 +380,7 @@ def main() -> int:
     fig_confound(tables, figs)
     fig_reliability(root, figs)
     fig_risk_coverage(root, figs)
+    fig_site_fusion(tables, figs)
 
     print(f"=== wrote {len(DONE)} outputs to results/ ===")
     for d in DONE:
