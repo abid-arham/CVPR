@@ -37,7 +37,7 @@ SkinDisNet, in both directions. Split unit: `group_id`.
 | --- | --- | --- |
 | `dinov2` | `facebook/dinov2-base` | CLS token (existing cache) |
 | `dermlip` | `redlessone/DermLIP_ViT-B-16` | image embedding |
-| `dermfm` | `redlessone/DermFM-Zero` (open weights) | image embedding |
+| `dermfm` | `redlessone/DermFM-Zero` (open weights) | 1,024 numbers before the final head (see Amendment 1) |
 
 The published training sources of the last two do not name our datasets. They
 include web-search and video images, so overlap cannot be ruled out.
@@ -99,3 +99,11 @@ The repeats are not independent evidence and are never counted as such.
 - If a best encoder is picked from this table, its score is optimistic.
 - No arm, class, encoder or repeat is dropped after the run. If an encoder
   cannot be run, the report says so and the level stays at 99.17%.
+
+## Amendment 1 (2027-01-01, before any dermatology encoder was scored)
+
+- **`dermfm` feature.** The first version said "image embedding". The authors'
+  code recommends the feature **before** the final head for linear classifiers,
+  so that one is used. It was changed after reading their code, not a score.
+- At this point the `dinov2` part had been run and seen (P1). P2 and P3 had not.
+  Nothing else in the method or the decision rule changed.

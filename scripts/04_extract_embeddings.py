@@ -4,6 +4,12 @@
     python scripts/04_extract_embeddings.py --variant h0
     python scripts/04_extract_embeddings.py --variant h0 --datasets dermacon
 
+Phase 9 dermatology encoders (weights are gated: accept the terms on Hugging
+Face and download them yourself), written to cache/embeddings/<encoder>_h0/:
+
+    python scripts/04_extract_embeddings.py --encoder dermlip --shared-originals \\
+        --datasets dermacon skindisnet --weights open_clip_model.safetensors
+
 Writes cache/embeddings/<variant>/<dataset>.npy plus a matching
 <dataset>_image_ids.txt, so a row can always be traced back to an image.
 
@@ -35,6 +41,9 @@ CHECKPOINT_EVERY = 512
 PROGRESS_EVERY = 1024   # only when stdout is not a terminal
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
+# Each encoder keeps its own preprocessing, from its published config.
+CLIP_NORM = ((0.48145466, 0.4578275, 0.40821073), (0.26862954, 0.26130258, 0.27577711))
+HALF_NORM = ((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
 
 
 def load_cached(emb_path: Path, idx_path: Path):
@@ -71,13 +80,43 @@ def build_model(device):
     return model
 
 
-def make_transform(img_size: int):
+def build_derm_model(encoder: str, weights: Path, device):
+    """Image tower of a dermatology encoder. Every weight must match."""
+    import torch
+    if encoder == "dermlip":
+        import open_clip
+        from safetensors.torch import load_file
+        visual = open_clip.create_model("ViT-B-16", pretrained=None).visual
+        sd = load_file(weights)
+    else:
+        # Needs the authors' code: github.com/SiyuanYan1/DermFM-Zero, commit
+        # c9f3d6a, folder src/ in cache/DermFM-Zero/.
+        sys.path.insert(0, str(repo_root() / "cache/DermFM-Zero/src"))
+        from open_clip.utils import PanDermVisualWrapper, call_PanDerm_large_visual
+        # The authors recommend the feature before the head for linear probes.
+        visual = PanDermVisualWrapper(call_PanDerm_large_visual(None, False, False), 224,
+                                      use_prehead_features=True)
+        sd = torch.load(weights, map_location="cpu", weights_only=True, mmap=True)
+        sd = sd.get("state_dict", sd)
+    sd = {k.removeprefix("module."): v for k, v in sd.items()}
+    visual.load_state_dict({k.removeprefix("visual."): v for k, v in sd.items()
+                            if k.startswith("visual.")}, strict=True)
+    visual.eval().to(device)
+    torch.set_grad_enabled(False)
+    return visual
+
+
+def make_transform(img_size: int, encoder: str = "dinov2"):
     from torchvision import transforms
+    from torchvision.transforms import InterpolationMode
+    mean, std = {"dinov2": (IMAGENET_MEAN, IMAGENET_STD), "dermlip": CLIP_NORM,
+                 "dermfm": HALF_NORM}[encoder]
+    how = InterpolationMode.BILINEAR if encoder == "dinov2" else InterpolationMode.BICUBIC
     return transforms.Compose([
-        transforms.Resize(img_size, antialias=True),
+        transforms.Resize(img_size, interpolation=how, antialias=True),
         transforms.CenterCrop(img_size),
         transforms.ToTensor(),
-        transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
+        transforms.Normalize(mean, std),
     ])
 
 
@@ -104,6 +143,10 @@ def main() -> int:
     ap.add_argument("--num-workers", type=int, default=4)
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--config", default=None)
+    ap.add_argument("--encoder", default="dinov2", choices=["dinov2", "dermlip", "dermfm"])
+    ap.add_argument("--weights", type=Path, default=None)
+    ap.add_argument("--shared-originals", action="store_true",
+                    help="only original photos of the four Phase 9 classes")
     args = ap.parse_args()
 
     import torch
@@ -113,17 +156,23 @@ def main() -> int:
     set_seed(cfg["seeds"][0])
     root = repo_root()
     df = pd.read_csv(root / cfg["paths"]["metadata"], dtype=str).fillna("")
+    if args.shared_originals:
+        df = df[(df.is_augmented_copy != "True") & df.label_shared.isin(
+            ["contact_dermatitis", "eczema", "scabies", "tinea_corporis"])]
     cache_root = root / "cache" / "images" / args.variant
     if not cache_root.exists():
         print(f"{cache_root} missing - run scripts/03b_build_resize_cache.py first.")
         return 1
 
-    out_dir = root / cfg["paths"]["embeddings"] / args.variant
+    derm = args.encoder != "dinov2"
+    out_dir = root / cfg["paths"]["embeddings"] / (
+        f"{args.encoder}_{args.variant}" if derm else args.variant)
     out_dir.mkdir(parents=True, exist_ok=True)
     device = get_device()
-    print(f"device={device} model={MODEL_NAME} variant={args.variant}")
-    model = build_model(device)
-    transform = make_transform(cfg["img_size"])
+    print(f"device={device} model={args.encoder if derm else MODEL_NAME} variant={args.variant}")
+    model = (build_derm_model(args.encoder, args.weights, device) if derm
+             else build_model(device))
+    transform = make_transform(cfg["img_size"], args.encoder)
 
     for ds in (args.datasets or sorted(df.dataset.unique())):
         sub = df[df.dataset == ds]
@@ -151,8 +200,12 @@ def main() -> int:
         have_ids = list(cached_ids)
         chunks, t0, seen, flushed = [], time.time(), 0, 0
         for batch in loader:
-            out = model(pixel_values=batch.to(device))
-            chunks.append(out.last_hidden_state[:, 0].float().cpu().numpy())
+            if derm:
+                out = model(batch.to(device))
+                out = out[0] if isinstance(out, tuple) else out
+            else:
+                out = model(pixel_values=batch.to(device)).last_hidden_state[:, 0]
+            chunks.append(out.float().cpu().numpy())
             seen += len(batch)
             if seen - flushed >= CHECKPOINT_EVERY:
                 save_cache(emb_path, idx_path,
