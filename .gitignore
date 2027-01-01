@@ -17,6 +17,8 @@ results/*.pt
 !results/logits/*.npz
 !results/site_fusion/
 !results/site_fusion/*.npz
+!results/encoder_test/
+!results/encoder_test/*.npz
 
 # Python
 __pycache__/
