@@ -12,12 +12,12 @@ Project rules, phase plan and the data contract are in [CLAUDE.md](CLAUDE.md).
 
 ## Status
 
-RQ1, RQ2, RQ3 and the Phase 8 proposal (image + body site) are measured. Read [reports/final_report.md](reports/final_report.md).
+RQ1, RQ2, RQ3, the Phase 8 proposal (image + body site) and the Phase 9 proposal (dermatology encoder + local weighting) are measured. Read [reports/final_report.md](reports/final_report.md).
 
 Rebuild its tables and figures from the saved predictions, with no data or GPU:
 
 ```bash
-python scripts/07_run_rq3.py && python scripts/12_run_site_fusion.py && python scripts/09_make_tables_figures.py
+python scripts/07_run_rq3.py && python scripts/12_run_site_fusion.py && python scripts/13_run_encoder_test.py && python scripts/09_make_tables_figures.py
 ```
 
 ## Setup

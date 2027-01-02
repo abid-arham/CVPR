@@ -353,6 +353,44 @@ def fig_site_fusion(tables: Path, figs: Path):
     note(True, "site_fusion.png")
 
 
+def fig_encoder_test(tables: Path, figs: Path):
+    """Phase 9: each pipeline with its interval, given 10 local images per class."""
+    import matplotlib.pyplot as plt
+    f = tables / "encoder_test.csv"
+    if not f.exists():
+        return note(False, "encoder_test.png", "no encoder_test.csv")
+    df = pd.read_csv(f)
+    df = df[df.patients == "all"]
+    names = {("dinov2", "equal10"): "DINOv2, equal weight (baseline)",
+             ("dinov2", "half10"): "DINOv2, half weight",
+             ("dermlip", "half10"): "DermLIP, half weight",
+             ("dermfm", "half10"): "DermFM-Zero, half weight"}
+    pairs = list(df.groupby(["source", "target"], sort=False).groups)
+    fig, axes = plt.subplots(1, len(pairs), figsize=(10, 3.4), sharey=True, sharex=True)
+    for ax, (src, tgt) in zip(axes, pairs):
+        g = df[(df.source == src) & (df.target == tgt)].set_index(["encoder", "arm"])
+        loc = g.loc[list(names)]
+        y = np.arange(len(loc))[::-1]
+        mid = loc.balanced_accuracy
+        ax.errorbar(mid, y, xerr=[mid - loc.ci_low, loc.ci_high - mid],
+                    fmt="o", capsize=3, color="#2f5d8a")
+        for v, h in zip(mid, y):
+            ax.text(v, h + 0.14, f"{v:.3f}", ha="center", fontsize=8.5)
+        top = g.loc[("dermfm", "local_all"), "balanced_accuracy"]
+        ax.axvline(top, ls="--", lw=1, color="#5a6472")
+        ax.text(top, len(loc) - 0.45, "DermFM-Zero, all local\nphotos, no source photos",
+                ha="center", va="bottom", fontsize=8, color="#5a6472")
+        ax.set_title(f"{src} -> {tgt}", pad=30)
+        ax.set_xlabel("balanced accuracy per patient (chance 0.25)")
+        ax.set_yticks(y, list(names.values()))
+        ax.set_ylim(-0.5, len(loc) - 0.5)
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(figs / "encoder_test.png", dpi=150)
+    plt.close(fig)
+    note(True, "encoder_test.png")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=None)
@@ -381,6 +419,7 @@ def main() -> int:
     fig_reliability(root, figs)
     fig_risk_coverage(root, figs)
     fig_site_fusion(tables, figs)
+    fig_encoder_test(tables, figs)
 
     print(f"=== wrote {len(DONE)} outputs to results/ ===")
     for d in DONE:

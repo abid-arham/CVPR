@@ -21,6 +21,8 @@ dependencies = [
 # Installed separately on CPU laptops / Colab. Keep torch out of the base
 # install so Phase 0 (audit + metadata) works with no heavy downloads.
 torch = ["torch", "torchvision", "timm", "transformers"]
+# Phase 9 only: DermLIP features (the weights are gated on Hugging Face).
+derm = ["open_clip_torch"]
 dev = ["pytest"]
 
 [tool.setuptools.packages.find]

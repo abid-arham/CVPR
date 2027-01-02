@@ -1,9 +1,10 @@
 # Leakage, cross-site transfer and calibration in South Asian skin-disease classification
 
-Final report on RQ1, RQ2, RQ3 and the Phase 8 model proposal. The RQ1 to RQ3 model
+Final report on RQ1, RQ2, RQ3 and the two model proposals (Phase 8 and Phase 9).
+Updated on 2027-01-02 with Phase 9. The RQ1 to RQ3 model
 results come from one run (Kaggle, 2 x T4, code commit `82389fd`, 265 runs). The
-Phase 8 results come from a later run (commit `c8d51d1`, 40 splits). The confound
-probe comes from an earlier run (`a28a636`). Each result below is in a file in `results/tables/`, and the file
+Phase 8 results come from a later run (commit `c8d51d1`, 40 splits). The Phase 9
+results come from a laptop run (commit `4540442`, no GPU). The confound probe comes from an earlier run (`a28a636`). Each result below is in a file in `results/tables/`, and the file
 is named beside it.
 
 ## Summary
@@ -23,6 +24,11 @@ is named beside it.
    body site and averages per patient did not pass its primary test in either
    direction. One part of it did help in every setting: averaging the predictions
    over the photos of a patient (+0.015 to +0.050).
+5. **A dermatology encoder and more weight on local photos did improve it.** All
+   six primary tests of Phase 9 passed. With ten local images per class, accuracy
+   per patient rises from 0.471 to 0.581 (India to Bangladesh) and from 0.483 to
+   0.669 (Bangladesh to India). The patients are the same as in earlier phases, so
+   this still needs a test on new patients.
 
 The drop is a **cross-site** effect. We cannot say that population causes it (see
 Confounds).
@@ -69,6 +75,8 @@ Counts are measured from the downloaded files
   how often each disease occurs in each region, in training data only. One weight,
   fitted on validation data of the training side, sets how much body site counts
   against the image. Predictions are then averaged over the photos of a patient.
+- **Phase 9.** Three frozen encoders and two ways to weight the local images, in
+  nested patient-grouped cross-validation. See the Phase 9 section.
 - **Main metric.** Balanced accuracy. Values are mean ± standard deviation over
   runs. RQ1 uses a paired Wilcoxon test over folds. The 95% bootstrap interval of
   each run, over patients, is in `results/runs.jsonl`.
@@ -246,6 +254,103 @@ Add five local images per class to the training data, then average over the phot
 of the patient. This needs no body site. It scores 0.531 and 0.442. The source
 model with no local images and no averaging scores 0.460 and 0.414. This choice
 was made **after** the results were seen, so it needs a test on new patients.
+Phase 9 uses this method, with ten images per class, as its baseline.
+
+## Phase 9: Do a dermatology encoder and local weighting repair the drop?
+
+`results/tables/encoder_test.csv` (scores) and
+`results/tables/encoder_test_tests.csv` (differences). The rules were committed
+before the test was run ([phase9_protocol.md](phase9_protocol.md), commit
+`84abd7d`). One amendment (`bfea2c1`) changed which DermFM-Zero feature is used. It
+was made before any dermatology encoder was scored.
+
+**Yes, on these patients. All six primary tests passed, and every gain is at least
+0.03.**
+
+### The baseline and the new pipeline
+
+```mermaid
+flowchart TB
+  subgraph A[Baseline]
+    direction TB
+    A1[All photos of one patient] --> A2[DINOv2<br/>general encoder] --> A3[Classifier: source photos and 10 local photos per class<br/>in one pool] --> A4[Average per patient] --> A5[Diagnosis, or refer]
+  end
+  subgraph B[New]
+    direction TB
+    B1[All photos of one patient] --> B2[DermFM-Zero<br/>dermatology encoder] --> B3[Classifier: the same photos<br/>local photos hold half of the weight] --> B4[Average per patient] --> B5[Diagnosis, or refer]
+  end
+```
+
+- **Encoders, all frozen.** DINOv2 is a general image model. DermLIP and
+  DermFM-Zero were trained on skin images. Only a logistic regression is trained.
+- **Local weighting.** A few local photos are outnumbered by many source photos.
+  *Equal* puts them in one pool. *Half* gives the local photos half of the total
+  training weight.
+- **Nested cross-validation.** Outer: 5 patient-grouped folds on the target site,
+  repeated 10 times. Inner: 5 patient-grouped folds on the source site choose the
+  regularisation. Test patients are never used to choose anything.
+- **Scoring.** One score per patient and diagnosis, averaged over all of the
+  patient's original photos (383 in Bangladesh, 703 in India). Do not compare these
+  scores directly with the RQ2 and Phase 8 tables, which use other splits and, in
+  RQ2, score single photos.
+
+### Primary tests
+
+Balanced accuracy per patient, 10 local images per class. The interval is a paired
+bootstrap over patient groups, at 99.17% (95% corrected for six tests).
+
+| Test | India to Bangladesh | Bangladesh to India | Passed |
+| --- | --- | --- | --- |
+| DINOv2: half minus equal weight | +0.033 (0.014 to 0.053) | +0.072 (0.046 to 0.098) | both |
+| DermLIP minus DINOv2, half weight | +0.060 (0.015 to 0.104) | +0.086 (0.055 to 0.117) | both |
+| DermFM-Zero minus DINOv2, half weight | +0.078 (0.030 to 0.126) | +0.114 (0.083 to 0.147) | both |
+
+### All scores
+
+| Direction | Encoder | No local images | 10, equal | 10, half | All local, no source |
+| --- | --- | --- | --- | --- | --- |
+| India to Bangladesh | DINOv2 | 0.411 | 0.471 (baseline) | 0.504 | 0.598 |
+| | DermLIP | 0.526 | 0.555 | 0.563 | 0.619 |
+| | DermFM-Zero | 0.540 | 0.581 | **0.581** | 0.620 |
+| Bangladesh to India | DINOv2 | 0.374 | 0.483 (baseline) | 0.555 | 0.676 |
+| | DermLIP | 0.473 | 0.534 | 0.641 | 0.701 |
+| | DermFM-Zero | 0.569 | 0.601 | **0.669** | 0.730 |
+
+![Phase 9](../results/figures/encoder_test.png)
+
+### What the secondary results show
+
+These use 95% intervals, are not corrected for the number of comparisons, and carry
+no claim of a pass.
+
+- **The whole change, DermFM-Zero with half weight against the baseline:** +0.111
+  (0.069 to 0.153) in Bangladesh and +0.186 (0.154 to 0.218) in India.
+- **The encoder does most of the work.** DermFM-Zero with no local images scores
+  0.540 and 0.569, above the baseline with ten images per class.
+- **With DermFM-Zero, half weight helps in India only:** +0.068 (0.043 to 0.093),
+  against +0.001 (-0.016 to 0.018) in Bangladesh.
+- **The gain is also there with 5 and 20 local images per class.** Against the
+  baseline with the same number of images, it is +0.124 and +0.200 with 5, and
+  +0.103 and +0.147 with 20.
+- **Patients that the pilot did not score** (107 and 229) show a similar gain:
+  +0.133 (0.059 to 0.209) and +0.182 (0.131 to 0.235).
+- **Contact dermatitis is still weak.** The new pipeline finds 0.304 of the cases in
+  Bangladesh and 0.454 in India. Scabies recall is 0.732 and 0.866.
+- **Calibration is about the same.** After temperature scaling, ECE is 0.054 and
+  0.053, against 0.046 and 0.058 for the baseline. These values and the referral
+  values below use 2 of the 10 repeats and have no interval.
+- **Referral.** With the surest 80% of patients kept, accuracy is 0.601 and 0.752.
+  With all patients it is 0.554 and 0.694. The baseline has 0.498 and 0.544 with 80%
+  kept.
+- **More local photos would still help.** A model trained on all local training
+  photos and no source photos scores 0.620 and 0.730.
+
+### What we suggest now
+
+Use DermFM-Zero features, train on the source photos and ten local photos per class
+with half of the weight on the local photos, and average over the photos of a
+patient. This replaces the Phase 8 suggestion. DermFM-Zero scored higher than
+DermLIP, but that difference was not tested.
 
 ## Confounds
 
@@ -271,6 +376,15 @@ RQ2 and RQ3 therefore measure **cross-site** shift.
   buttocks, where many scabies cases in DermaCon-IN are. This limits what body
   site can teach a model trained in Bangladesh.
 - Phase 8 uses the DINOv2 model only.
+- **Phase 9 has no new patients.** They were all used in earlier phases, and half
+  weight was chosen after a pilot on part of them. It is internal validation.
+- **The dermatology encoders may have seen some of our images.** Their published
+  training sources do not name our datasets, but they include web-search and video
+  images, so overlap cannot be ruled out.
+- The Phase 9 intervals cover which patients are tested. They do not fully cover
+  which local photos are drawn. Picking the best of three encoders from the same
+  table makes its score optimistic.
+- None of these pipelines is ready for clinical use.
 - DermaCon-IN has skin-tone labels, but accuracy by skin tone is not reported
   yet. SkinDisNet has no skin-tone labels.
 - Duplicate detection used perceptual hashes only, not image features.
@@ -290,16 +404,26 @@ From a fresh clone, with no data, GPU or training:
 pip install -e ".[dev]"
 python scripts/07_run_rq3.py            # RQ3 from the saved predictions
 python scripts/12_run_site_fusion.py    # Phase 8 from the saved predictions
+python scripts/13_run_encoder_test.py   # Phase 9 from the saved predictions
 python scripts/09_make_tables_figures.py
 ```
 
-This was checked on 2026-12-30: a fresh clone rebuilt the tables and figures with
+This was checked on 2027-01-02: a fresh clone rebuilt the tables and figures with
 no differences. `rq2.csv` and `confound_probe.csv` are read as saved, not
 recomputed. To repeat the full run, use `notebooks/kaggle.ipynb` with the private
-dataset attached. It took 4.4 hours.
+dataset attached. It took 4.4 hours. To compute the Phase 9 features again, accept
+the terms of the two dermatology models on Hugging Face, download the weights, and
+follow the notes at the top of `scripts/04_extract_embeddings.py`. The weights are
+for non-commercial research and are not in this repository.
 
 ## Datasets
 
 - DermaCon-IN: Madarkar et al., arXiv, 2025. DOI 10.7910/DVN/W7OUZM.
 - SkinDisNet: Sultana et al., *Data in Brief*, 2025. DOI 10.17632/yj3md44hxg.2.
 - SkinDiseaseBD: Hossain et al., arXiv 2603.25229. DOI 10.17632/9ggd3shdr7.3.
+
+## Encoders
+
+- DINOv2: `facebook/dinov2-base` on Hugging Face.
+- DermLIP: `redlessone/DermLIP_ViT-B-16` on Hugging Face.
+- DermFM-Zero: `redlessone/DermFM-Zero` on Hugging Face (open weights).
