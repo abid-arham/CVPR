@@ -345,6 +345,40 @@ no claim of a pass.
 - **More local photos would still help.** A model trained on all local training
   photos and no source photos scores 0.620 and 0.730.
 
+### Accuracy by skin tone (India only)
+
+`results/tables/skin_tone.csv`. Bangladesh to India, 10 local images per class. Only
+DermaCon-IN has skin-tone labels. This is a secondary analysis with 95% intervals.
+The groups and the main comparison (Fitzpatrick 5-6 minus 3-4) were fixed before any
+score by skin tone was seen. A patient gets the most common label of their photos.
+
+| Fitzpatrick type | n | Baseline | New pipeline | New minus baseline |
+| --- | --- | --- | --- | --- |
+| 3 | 108 | 0.489 | 0.593 | +0.104 (0.008 to 0.202) |
+| 4 | 333 | 0.516 | 0.676 | +0.160 (0.117 to 0.204) |
+| 5 | 230 | 0.424 | 0.650 | +0.225 (0.168 to 0.283) |
+| 6 | 32 | 0.365 (unreliable) | 0.739 (unreliable) | not given |
+| **3-4 (lighter)** | 441 | 0.513 | 0.658 | +0.146 (0.105 to 0.186) |
+| **5-6 (darker)** | 262 | 0.423 | 0.660 | +0.237 (0.182 to 0.293) |
+| **Gap, darker minus lighter** | | **-0.090** (-0.154 to -0.024) | +0.002 (-0.048 to 0.052) | |
+
+Balanced accuracy per patient. n counts each patient and diagnosis. Type 6 has one
+contact dermatitis patient and two tinea corporis patients, so its scores mean little.
+
+- **The baseline is less accurate on darker skin. The new pipeline shows no clear
+  overall gap.** The gap shrinks by 0.092 (0.022 to 0.160). This last interval was
+  added after the scores were seen.
+- **An even average hides differences between diseases.** With the new pipeline,
+  recall on darker skin is lower for tinea corporis (-0.126, -0.243 to -0.012) and
+  higher for eczema (+0.108, 0.008 to 0.209). These were also added afterwards and
+  are not corrected for the number of comparisons.
+- **This does not prove equal accuracy.** The interval still allows a gap of about
+  0.05 in either direction.
+- **Mixed labels do not explain it.** For 90 of the 703 rows, the patient's photos
+  have different labels. Without them the gaps are -0.104 and +0.005.
+- Scores by Monk tone are in the same file. Its darkest groups (8 and 9) are too
+  small to judge.
+
 ### What we suggest now
 
 Use DermFM-Zero features, train on the source photos and ten local photos per class
@@ -385,8 +419,10 @@ RQ2 and RQ3 therefore measure **cross-site** shift.
   which local photos are drawn. Picking the best of three encoders from the same
   table makes its score optimistic.
 - None of these pipelines is ready for clinical use.
-- DermaCon-IN has skin-tone labels, but accuracy by skin tone is not reported
-  yet. SkinDisNet has no skin-tone labels.
+- Accuracy by skin tone covers India and Phase 9 only. SkinDisNet has no skin-tone
+  labels, so nothing is known about skin tone in Bangladesh. The labels come from
+  the dataset authors, and such labels are noisy. There are no patients with types 1
+  or 2 and very few with type 6.
 - Duplicate detection used perceptual hashes only, not image features.
 - Fold membership can change between machines: the Kaggle folds differ from the
   folds that the same code made on a laptop, probably because library versions
@@ -409,8 +445,9 @@ python scripts/09_make_tables_figures.py
 ```
 
 This was checked on 2027-01-02: a fresh clone rebuilt the tables and figures with
-no differences. `rq2.csv` and `confound_probe.csv` are read as saved, not
-recomputed. To repeat the full run, use `notebooks/kaggle.ipynb` with the private
+no differences. `rq2.csv`, `confound_probe.csv` and `skin_tone.csv` are read as
+saved, not recomputed. `scripts/14_skin_tone.py` makes the last one. It needs the
+dataset labels, which are not in this repository. To repeat the full run, use `notebooks/kaggle.ipynb` with the private
 dataset attached. It took 4.4 hours. To compute the Phase 9 features again, accept
 the terms of the two dermatology models on Hugging Face, download the weights, and
 follow the notes at the top of `scripts/04_extract_embeddings.py`. The weights are
